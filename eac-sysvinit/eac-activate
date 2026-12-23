@@ -94,9 +94,20 @@ def parse_args(argv):
             p.error(f"--{option} must be a finite number greater than zero")
     if args.env is None:
         args.env = list(DAEMON_ENV)
+    reserved_env = {
+        "PATH",
+        "LISTEN_PID",
+        "LISTEN_FDS",
+        "LISTEN_FDNAMES",
+        "NOTIFY_SOCKET",
+        "LD_LIBRARY_PATH",
+    }
     for item in args.env:
-        if "=" not in item or item.startswith("="):
-            p.error(f"--env needs KEY=VALUE, got {item!r}")
+        key, separator, _ = item.partition("=")
+        if not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            p.error(f"--env needs a valid KEY=VALUE, got {item!r}")
+        if key in reserved_env:
+            p.error(f"--env cannot override adapter-managed variable {key}")
     if not os.path.isabs(args.daemon):
         p.error("--daemon must be an absolute path")
     args.unit_dirs = tuple(args.unit_dir) if args.unit_dir else UNIT_DIRS
