@@ -19,6 +19,21 @@ CONFIG=/etc/default/easyanticheat_eos
 : "${EAC_START_TIMEOUT:=10}"
 : "${EAC_ACTIVATE:=/usr/local/libexec/eac-sysvinit/eac-activate}"
 : "${EAC_PIDFILE:=/var/run/easyanticheat_eos.pid}"
+validate_stop_timeout() {
+    case "$EAC_STOP_TIMEOUT" in
+        ''|*[!0-9]*)
+            echo "Invalid EAC_STOP_TIMEOUT: $EAC_STOP_TIMEOUT (use whole seconds)." >&2
+            return 1
+            ;;
+    esac
+    if [ "${#EAC_STOP_TIMEOUT}" -gt 4 ] ||
+       [ "$EAC_STOP_TIMEOUT" -lt 1 ] ||
+       [ "$EAC_STOP_TIMEOUT" -gt 3600 ]; then
+        echo "EAC_STOP_TIMEOUT must be between 1 and 3600 seconds." >&2
+        return 1
+    fi
+    return 0
+}
 : "${EAC_LOGFILE:=/var/log/easyanticheat_eos.log}"
 is_running() {
     [ -s "$EAC_PIDFILE" ] || return 1
@@ -35,6 +50,7 @@ start_service() {
         echo "EAC socket adapter is already running (pid $(cat "$EAC_PIDFILE"))."
         return 0
     fi
+    validate_stop_timeout || return 1
     [ -x "$EAC_ACTIVATE" ] || { echo "Missing executable: $EAC_ACTIVATE" >&2; return 1; }
     mkdir -p "$(dirname "$EAC_PIDFILE")" || return 1
     touch "$EAC_LOGFILE" || return 1
@@ -80,15 +96,17 @@ start_service() {
 }
 stop_service() {
     if ! is_running; then rm -f "$EAC_PIDFILE"; echo "EAC socket adapter is not running."; return 0; fi
+    validate_stop_timeout || return 1
     pid=$(cat "$EAC_PIDFILE")
     kill -TERM "$pid" 2>/dev/null || :
+    wait_timeout=$((EAC_STOP_TIMEOUT + 10))
     count=0
-    while is_running && [ "$count" -lt 40 ]; do
+    while is_running && [ "$count" -lt "$wait_timeout" ]; do
         sleep 1
         count=$((count + 1))
     done
     if is_running; then
-        echo "EAC adapter did not stop within 40 seconds; leaving it running." >&2
+        echo "EAC adapter did not stop within $wait_timeout seconds; leaving it running." >&2
         return 1
     fi
     rm -f "$EAC_PIDFILE"
