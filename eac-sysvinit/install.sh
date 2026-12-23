@@ -13,11 +13,24 @@ if [ -e "$rc" ] && ! grep -q 'SysVinit controller for Epic Easy Anti-Cheat' "$rc
     echo "$rc exists and is not this adapter. Not replacing it." >&2
     exit 1
 fi
-if [ -x "$rc" ]; then
-    "$rc" status >/dev/null 2>&1 && {
-        echo "EAC adapter is running. Stop it before installing or upgrading." >&2
+if [ -e "$rc" ]; then
+    [ -x "$rc" ] || {
+        echo "$rc exists but is not executable; refusing to upgrade." >&2
         exit 1
     }
+    status=0
+    "$rc" status >/dev/null 2>&1 || status=$?
+    case "$status" in
+        3) ;;
+        0)
+            echo "EAC adapter is running. Stop it before installing or upgrading." >&2
+            exit 1
+            ;;
+        *)
+            echo "Could not establish EAC adapter status (exit $status); refusing to upgrade." >&2
+            exit 1
+            ;;
+    esac
 fi
 install -d -o root -g root -m 0755 "$base" "$base/bin" "$base/lib" /etc/default
 install -o root -g root -m 0755 "$here/eac-activate" "$base/eac-activate"
