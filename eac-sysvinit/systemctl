@@ -1,0 +1,109 @@
+#!/bin/sh
+# Private compatibility shim for Epic's Easy Anti-Cheat setup program.
+# This is not systemd; never install it on the normal PATH.
+set -u
+set -f
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+SERVICE=easyanticheat_eos
+DAEMON=/usr/local/bin/easyanticheat_eos
+RC=/etc/rc.d/rc.eac
+SOCKET_UNIT=/usr/lib/systemd/system/easyanticheat_eos.socket
+STATE_DIR=/var/lib/eac-sysvinit
+ENABLED_FILE=$STATE_DIR/enabled
+record() { logger -t eac-sysvinit-systemctl -- "$*" 2>/dev/null || :; }
+record "uid $(id -u) called: systemctl $*"
+refuse() {
+    record "REFUSED: $1"
+    echo "eac-sysvinit systemctl: $1" >&2
+    echo "This shim only handles Epic's Easy Anti-Cheat units." >&2
+    exit 2
+}
+verb=
+units=
+now=no
+for arg in "$@"; do
+    case "$arg" in
+        --version) echo "systemd 249 (eac-sysvinit compatibility probe; SysVinit backend)"; exit 0 ;;
+        --now) now=yes ;;
+        -q|--quiet|--system|--no-block|--no-pager|--no-reload|--no-ask-password) ;;
+        -*) refuse "option $arg is not supported" ;;
+        *) if [ -z "$verb" ]; then verb=$arg; else units="$units $arg"; fi ;;
+    esac
+done
+[ -n "$verb" ] || refuse "no command given"
+installed() { [ -x "$RC" ]; }
+started() { "$RC" status >/dev/null 2>&1; }
+enabled() { [ -f "$ENABLED_FILE" ]; }
+daemon_running() { pgrep -x -f "$DAEMON" >/dev/null 2>&1; }
+if [ "$verb" = daemon-reload ]; then
+    if [ -e "$SOCKET_UNIT" ] && installed && ! started; then
+        record "daemon-reload: Epic socket unit exists; starting SysVinit adapter"
+        "$RC" start >/dev/null 2>&1 || record "daemon-reload: adapter start failed"
+    fi
+    exit 0
+fi
+[ -n "$units" ] || refuse "no unit given for $verb"
+want_socket=no
+want_service=no
+for unit in $units; do
+    case "$unit" in
+        easyanticheat_eos.socket) want_socket=yes ;;
+        easyanticheat_eos.service) want_service=yes ;;
+        'easyanticheat_eos.*') want_socket=yes; want_service=yes ;;
+        *) refuse "unit $unit is not one of Epic's Easy Anti-Cheat units" ;;
+    esac
+done
+need_installed() { installed || { echo "eac-sysvinit: $RC is not installed" >&2; exit 4; }; }
+case "$verb" in
+    is-active)
+        if [ "$want_socket" = yes ] && started; then echo active; exit 0; fi
+        if [ "$want_socket" = no ] && daemon_running; then echo active; exit 0; fi
+        echo inactive; exit 3 ;;
+    is-enabled)
+        if enabled; then echo enabled; exit 0; fi
+        echo disabled; exit 1 ;;
+    status)
+        need_installed
+        "$RC" status
+        ;;
+    start)
+        need_installed
+        if [ "$want_socket" = yes ]; then "$RC" start; fi
+        ;;
+    stop)
+        if [ "$want_socket" = yes ]; then
+            if installed && started; then "$RC" stop; fi
+        elif daemon_running; then
+            pkill -TERM -x -f "$DAEMON" 2>/dev/null || :
+            tries=0
+            while daemon_running && [ "$tries" -lt 50 ]; do
+                sleep 0.2
+                tries=$((tries + 1))
+            done
+            if daemon_running; then
+                record "stop: Epic service did not exit within 10 seconds"
+                exit 1
+            fi
+        fi
+        ;;
+    restart)
+        need_installed
+        "$RC" restart
+        ;;
+    enable)
+        need_installed
+        mkdir -p "$STATE_DIR" || exit 1
+        : > "$ENABLED_FILE" || exit 1
+        chmod 0644 "$ENABLED_FILE"
+        record "enabled marker created; Slackware rc.local hook is still required for boot startup"
+        if [ "$now" = yes ] && ! started; then "$RC" start; fi
+        ;;
+    disable)
+        if [ "$now" = yes ] && installed && started; then "$RC" stop || exit 1; fi
+        rm -f "$ENABLED_FILE"
+        ;;
+    *)
+        refuse "command $verb is not supported"
+        ;;
+esac
