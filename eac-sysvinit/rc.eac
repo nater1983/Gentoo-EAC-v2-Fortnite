@@ -15,6 +15,7 @@ CONFIG=/etc/default/easyanticheat_eos
 : "${EAC_NONBLOCKING:=yes}"
 : "${EAC_LIB_DIR:=/usr/local/libexec/eac-sysvinit/lib}"
 : "${EAC_READY_TIMEOUT:=90}"
+: "${EAC_STOP_TIMEOUT:=30}"
 : "${EAC_START_TIMEOUT:=10}"
 : "${EAC_ACTIVATE:=/usr/local/libexec/eac-sysvinit/eac-activate}"
 : "${EAC_PIDFILE:=/var/run/easyanticheat_eos.pid}"
@@ -41,7 +42,7 @@ start_service() {
     set -- --socket-name "$EAC_SOCKET_NAME" --socket-type "$EAC_SOCKET_TYPE" \
         --daemon "$EAC_DAEMON" --fd-name "$EAC_FD_NAME" \
         --service-type "$EAC_SERVICE_TYPE" --nonblocking "$EAC_NONBLOCKING" \
-        --lib-dir "$EAC_LIB_DIR" --ready-timeout "$EAC_READY_TIMEOUT"
+        --lib-dir "$EAC_LIB_DIR" --ready-timeout "$EAC_READY_TIMEOUT" --stop-timeout "$EAC_STOP_TIMEOUT"
     for pair in $EAC_DAEMON_ENV; do set -- "$@" --env "$pair"; done
     case "$EAC_START_TIMEOUT" in
         ''|*[!0-9]*) echo "Invalid EAC_START_TIMEOUT: $EAC_START_TIMEOUT" >&2; return 1 ;;
