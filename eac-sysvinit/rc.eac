@@ -1,0 +1,79 @@
+#!/bin/sh
+# Slackware SysVinit controller for Epic Easy Anti-Cheat socket activation.
+# Usage: /etc/rc.d/rc.eac {start|stop|restart|status}
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 022
+CONFIG=/etc/default/easyanticheat_eos
+[ ! -r "$CONFIG" ] || . "$CONFIG"
+: "${EAC_SOCKET_NAME:=easyanticheat_eos}"
+: "${EAC_SOCKET_TYPE:=seqpacket}"
+: "${EAC_DAEMON:=/usr/local/bin/easyanticheat_eos}"
+: "${EAC_DAEMON_ENV:=EAC_MODE_SERVICE=1}"
+: "${EAC_FD_NAME:=easyanticheat_eos.socket}"
+: "${EAC_SERVICE_TYPE:=notify}"
+: "${EAC_NONBLOCKING:=yes}"
+: "${EAC_LIB_DIR:=/usr/local/libexec/eac-sysvinit/lib}"
+: "${EAC_READY_TIMEOUT:=90}"
+: "${EAC_ACTIVATE:=/usr/local/libexec/eac-sysvinit/eac-activate}"
+: "${EAC_PIDFILE:=/var/run/easyanticheat_eos.pid}"
+: "${EAC_LOGFILE:=/var/log/easyanticheat_eos.log}"
+is_running() {
+    [ -s "$EAC_PIDFILE" ] || return 1
+    pid=$(cat "$EAC_PIDFILE" 2>/dev/null) || return 1
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    kill -0 "$pid" 2>/dev/null || return 1
+    return 0
+}
+start_service() {
+    if is_running; then
+        echo "EAC socket adapter is already running (pid $(cat "$EAC_PIDFILE"))."
+        return 0
+    fi
+    [ -x "$EAC_ACTIVATE" ] || { echo "Missing executable: $EAC_ACTIVATE" >&2; return 1; }
+    mkdir -p "$(dirname "$EAC_PIDFILE")" || return 1
+    touch "$EAC_LOGFILE" || return 1
+    chmod 0644 "$EAC_LOGFILE" 2>/dev/null || :
+    set -- --socket-name "$EAC_SOCKET_NAME" --socket-type "$EAC_SOCKET_TYPE" \
+        --daemon "$EAC_DAEMON" --fd-name "$EAC_FD_NAME" \
+        --service-type "$EAC_SERVICE_TYPE" --nonblocking "$EAC_NONBLOCKING" \
+        --lib-dir "$EAC_LIB_DIR" --ready-timeout "$EAC_READY_TIMEOUT"
+    for pair in $EAC_DAEMON_ENV; do set -- "$@" --env "$pair"; done
+    nohup "$EAC_ACTIVATE" "$@" >>"$EAC_LOGFILE" 2>&1 </dev/null &
+    pid=$!
+    echo "$pid" > "$EAC_PIDFILE"
+    sleep 1
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "EAC socket adapter started (pid $pid)."
+        return 0
+    fi
+    rm -f "$EAC_PIDFILE"
+    echo "EAC socket adapter failed to start; see $EAC_LOGFILE." >&2
+    return 1
+}
+stop_service() {
+    if ! is_running; then rm -f "$EAC_PIDFILE"; echo "EAC socket adapter is not running."; return 0; fi
+    pid=$(cat "$EAC_PIDFILE")
+    kill -TERM "$pid" 2>/dev/null || :
+    count=0
+    while kill -0 "$pid" 2>/dev/null && [ "$count" -lt 40 ]; do
+        sleep 1
+        count=$((count + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "EAC adapter did not stop within 40 seconds; leaving it running." >&2
+        return 1
+    fi
+    rm -f "$EAC_PIDFILE"
+    echo "EAC socket adapter stopped."
+}
+case "${1:-}" in
+    start) start_service ;;
+    stop) stop_service ;;
+    restart) stop_service && start_service ;;
+    status)
+        if is_running; then echo "EAC socket adapter is running (pid $(cat "$EAC_PIDFILE"))."; exit 0; fi
+        echo "EAC socket adapter is stopped."
+        exit 3 ;;
+    *) echo "Usage: $0 {start|stop|restart|status}" >&2; exit 2 ;;
+esac
