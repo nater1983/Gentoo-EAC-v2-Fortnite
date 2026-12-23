@@ -9,6 +9,49 @@ conf=/etc/default/easyanticheat_eos
 for file in eac-activate rc.eac systemctl systemd-run easyanticheat_eos.conf; do
     [ -f "$here/$file" ] || { echo "Missing $here/$file" >&2; exit 1; }
 done
+# Validate bundled and pre-existing private libraries before installation.
+bundled_lib=$here/libsystemd.so.0.46.0
+versioned_lib=$base/lib/libsystemd.so.0.46.0
+soname_lib=$base/lib/libsystemd.so.0
+
+validate_library() {
+    file=$1
+    description=$2
+
+    [ -f "$file" ] || {
+        echo "$description is missing or is not a regular file: $file" >&2
+        return 1
+    }
+    readelf -h "$file" 2>/dev/null |
+        grep -q 'Machine:.*Advanced Micro Devices X86-64' || {
+        echo "$description is not an x86-64 ELF library: $file" >&2
+        return 1
+    }
+    readelf -d "$file" 2>/dev/null |
+        grep -Fq 'Library soname: [libsystemd.so.0]' || {
+        echo "$description has an unexpected SONAME: $file" >&2
+        return 1
+    }
+}
+
+if [ -f "$bundled_lib" ] || [ -e "$bundled_lib" ] || [ -L "$bundled_lib" ]; then
+    command -v readelf >/dev/null 2>&1 || {
+        echo "readelf is required to validate libsystemd.so.0." >&2
+        exit 1
+    }
+    validate_library "$bundled_lib" "Bundled libsystemd.so.0.46.0" || exit 1
+fi
+
+for private_lib in "$versioned_lib" "$soname_lib"; do
+    if [ -e "$private_lib" ] || [ -L "$private_lib" ]; then
+        command -v readelf >/dev/null 2>&1 || {
+            echo "readelf is required to validate private libraries." >&2
+            exit 1
+        }
+        validate_library "$private_lib" "Existing private library" || exit 1
+    fi
+done
+
 if [ -e "$rc" ] && ! grep -q 'SysVinit controller for Epic Easy Anti-Cheat' "$rc"; then
     echo "$rc exists and is not this adapter. Not replacing it." >&2
     exit 1
@@ -42,16 +85,28 @@ if [ -e "$conf" ]; then
 else
     install -o root -g root -m 0644 "$here/easyanticheat_eos.conf" "$conf"
 fi
-# Do not substitute elogind for libsystemd automatically. A few matching
-# sd_* symbols do not establish ABI compatibility with Epic's actual binary.
-if ldconfig -p 2>/dev/null | grep -q 'libsystemd\.so\.0'; then
-    echo "System libsystemd.so.0 found."
-elif [ -e "$base/lib/libsystemd.so.0" ]; then
-    echo "Warning: existing private $base/lib/libsystemd.so.0 was preserved."
-    echo "Its compatibility with Epic's service has not been verified." >&2
+# Install the optional genuine systemd library privately.
+if [ -f "$bundled_lib" ]; then
+    if [ -e "$versioned_lib" ] || [ -L "$versioned_lib" ]; then
+        echo "Kept existing validated private $versioned_lib"
+    else
+        install -o root -g root -m 0755 "$bundled_lib" "$versioned_lib"
+    fi
+
+    if [ -e "$soname_lib" ] || [ -L "$soname_lib" ]; then
+        echo "Kept existing validated private $soname_lib"
+    else
+        ln -s libsystemd.so.0.46.0 "$soname_lib"
+    fi
+
+    echo "Private libsystemd.so.0 installed or preserved."
+    echo "Compatibility with Epic's actual service remains to be verified."
+elif [ -e "$soname_lib" ] || [ -L "$soname_lib" ]; then
+    echo "Existing validated private libsystemd.so.0 preserved."
+elif ldconfig -p 2>/dev/null | grep -q 'libsystemd\.so\.0'; then
+    echo "System libsystemd.so.0 found; no private copy installed."
 else
-    echo "No libsystemd.so.0 found; no elogind compatibility link was created."
-    echo "Inspect Epic's actual binary before selecting a compatibility library." >&2
+    echo "No libsystemd.so.0 supplied or found."
 fi
 cat <<EOF
 Installed:
