@@ -46,7 +46,7 @@ start_service() {
     pid=$!
     echo "$pid" > "$EAC_PIDFILE"
     sleep 1
-    if kill -0 "$pid" 2>/dev/null; then
+    if is_running; then
         echo "EAC socket adapter started (pid $pid)."
         return 0
     fi
@@ -59,11 +59,11 @@ stop_service() {
     pid=$(cat "$EAC_PIDFILE")
     kill -TERM "$pid" 2>/dev/null || :
     count=0
-    while kill -0 "$pid" 2>/dev/null && [ "$count" -lt 40 ]; do
+    while is_running && [ "$count" -lt 40 ]; do
         sleep 1
         count=$((count + 1))
     done
-    if kill -0 "$pid" 2>/dev/null; then
+    if is_running; then
         echo "EAC adapter did not stop within 40 seconds; leaving it running." >&2
         return 1
     fi
