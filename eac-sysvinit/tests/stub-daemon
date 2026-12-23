@@ -1,0 +1,17 @@
+#!/usr/bin/python3 -I
+"""Minimal socket-activated daemon for the EAC adapter self-test."""
+import os
+import socket
+
+listener = socket.socket(fileno=3)
+notify = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+notify.sendto(b"READY=1", os.environ["NOTIFY_SOCKET"])
+
+conn, _ = listener.accept()
+try:
+    request = conn.recv(100)
+    conn.send(b"ok" if request == b"ping" else b"bad request")
+finally:
+    conn.close()
+    listener.close()
+    notify.close()

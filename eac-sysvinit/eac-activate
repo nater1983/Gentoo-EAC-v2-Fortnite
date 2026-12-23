@@ -494,7 +494,6 @@ def main(argv):
                 log(f"ERROR: the service was started {BURST} times in {BURST_WINDOW:.0f}s; not retrying "
                     "for the connections that are waiting")
                 drain_pending(listener)
-                recent.clear()
                 continue
             recent.append(now)
             if not run_session(args, listener, notify, notify_path, wake):
