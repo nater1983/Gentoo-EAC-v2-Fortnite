@@ -23,6 +23,9 @@ is_running() {
     pid=$(cat "$EAC_PIDFILE" 2>/dev/null) || return 1
     case "$pid" in ''|*[!0-9]*) return 1 ;; esac
     kill -0 "$pid" 2>/dev/null || return 1
+    # A stale PID can be reused. Only treat our own activation process as running.
+    args=$(ps -p "$pid" -o args= 2>/dev/null) || return 1
+    case "$args" in *"$EAC_ACTIVATE"*) ;; *) return 1 ;; esac
     return 0
 }
 start_service() {
