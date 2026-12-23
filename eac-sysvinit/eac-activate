@@ -39,7 +39,7 @@ SERVICE_TYPE = "notify"                      # Type=notify, NotifyAccess=main
 NONBLOCKING = True                           # NonBlocking=yes
 LIB_DIR = "/usr/local/libexec/eac-sysvinit/lib"
 RUNTIME_DIR = "/run"
-READY_TIMEOUT = 90.0      # Epic's unit says TimeoutStartSec=10; waiting longer does no harm
+READY_TIMEOUT = 10.0      # Matches Epic's TimeoutStartSec=10
 STOP_TIMEOUT = 30.0
 BURST, BURST_WINDOW = 20, 10.0  # StartLimitBurst=20, StartLimitIntervalSec=10
 UNIT_DIRS = ("/etc/systemd/system", "/usr/local/lib/systemd/system",
