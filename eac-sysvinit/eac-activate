@@ -16,6 +16,7 @@ import argparse
 import collections
 import ctypes
 import errno
+import math
 import os
 import re
 import select
@@ -86,6 +87,11 @@ def parse_args(argv):
     p.add_argument("--check", action="store_true",
                    help="print the settings, compare them with Epic's unit files, and exit")
     args = p.parse_args(argv)
+    for name in ("ready_timeout", "stop_timeout"):
+        value = getattr(args, name)
+        if not math.isfinite(value) or value <= 0:
+            option = name.replace("_", "-")
+            p.error(f"--{option} must be a finite number greater than zero")
     if args.env is None:
         args.env = list(DAEMON_ENV)
     for item in args.env:
