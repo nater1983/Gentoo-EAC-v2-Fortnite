@@ -1,0 +1,5 @@
+#!/bin/sh
+# Epic's setup program calls systemd-run, but its purpose is not yet known.
+logger -t eac-sysvinit-systemd-run -- "uid $(id -u) called: systemd-run $*" 2>/dev/null || :
+echo "eac-sysvinit: systemd-run is not available on this SysVinit system." >&2
+exit 1
