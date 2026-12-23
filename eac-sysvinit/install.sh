@@ -13,6 +13,12 @@ if [ -e "$rc" ] && ! grep -q 'SysVinit controller for Epic Easy Anti-Cheat' "$rc
     echo "$rc exists and is not this adapter. Not replacing it." >&2
     exit 1
 fi
+if [ -x "$rc" ]; then
+    "$rc" status >/dev/null 2>&1 && {
+        echo "EAC adapter is running. Stop it before installing or upgrading." >&2
+        exit 1
+    }
+fi
 install -d -o root -g root -m 0755 "$base" "$base/bin" "$base/lib" /etc/default
 install -o root -g root -m 0755 "$here/eac-activate" "$base/eac-activate"
 install -o root -g root -m 0755 "$here/systemctl" "$base/bin/systemctl"
