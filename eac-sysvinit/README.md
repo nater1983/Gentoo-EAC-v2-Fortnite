@@ -41,9 +41,10 @@ Start and inspect it manually:
 
 The log is `/var/log/easyanticheat_eos.log`.
 
-When invoking Epic's setup program, expose the compatibility commands and
-private library only to that invocation. For example, adapt the final command
-to the install/update operation you are performing:
+When invoking Epic's setup program, expose the compatibility commands
+only to that invocation. Add the private library directory to
+`LD_LIBRARY_PATH` only after a compatible library has been independently
+verified and placed there. For example:
 
 ```sh
 PATH=/usr/local/libexec/eac-sysvinit/bin:$PATH \
@@ -89,15 +90,17 @@ Epic's installed files and the service log alone.
 
 ## Library compatibility
 
-Epic's binaries request `libsystemd.so.0`. The installer first checks for a
-system-provided library. If absent, it looks for elogind and checks for the
-required `sd_listen_fds`, `sd_notify`, and `sd_is_socket` symbols before
-creating a private link in the adapter directory. It never creates a global
-`libsystemd.so.0` link.
+Epic's binaries may request `libsystemd.so.0`. The installer checks
+whether a system-provided library is present, but does not create a
+compatibility link to elogind or modify the system library paths. An existing
+private library link is preserved, with a warning that its compatibility has
+not been verified.
 
-Symbol presence alone is not the final ABI check. Verify symbol versions and
-run Epic's installation verification on the target Slackware system before
-treating the library arrangement as validated.
+Do not substitute elogind based only on the presence of a few `sd_*` symbols.
+Inspect the actual Epic binary's required symbols and symbol versions, then
+validate the selected library with Epic's installation verification on the
+target Slackware system. Any compatibility library should remain private to
+this adapter; never create a global `libsystemd.so.0` link.
 
 ## Scope and safety
 
