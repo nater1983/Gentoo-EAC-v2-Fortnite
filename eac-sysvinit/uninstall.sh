@@ -10,7 +10,16 @@ if [ -e "$rc" ] && ! grep -q 'SysVinit controller for Epic Easy Anti-Cheat' "$rc
     echo "$rc is not owned by this adapter. Not touching it." >&2
     exit 1
 fi
-if [ -x "$rc" ]; then "$rc" stop || { echo "Could not stop EAC adapter; leaving files in place." >&2; exit 1; }; fi
+if [ -e "$rc" ]; then
+    [ -x "$rc" ] || {
+        echo "$rc exists but is not executable; refusing to remove files." >&2
+        exit 1
+    }
+    "$rc" stop || {
+        echo "Could not stop EAC adapter; leaving files in place." >&2
+        exit 1
+    }
+fi
 rm -f "$rc" "$base/eac-activate" "$base/bin/systemctl" "$base/bin/systemd-run"
 rm -f /var/lib/eac-sysvinit/enabled
 rmdir /var/lib/eac-sysvinit 2>/dev/null || :
