@@ -42,27 +42,16 @@ if [ -e "$conf" ]; then
 else
     install -o root -g root -m 0644 "$here/easyanticheat_eos.conf" "$conf"
 fi
-# Prefer a system-provided libsystemd. Otherwise, use elogind privately if it
-# exports the required sd_* interfaces. Never create a global compatibility link.
+# Do not substitute elogind for libsystemd automatically. A few matching
+# sd_* symbols do not establish ABI compatibility with Epic's actual binary.
 if ldconfig -p 2>/dev/null | grep -q 'libsystemd\.so\.0'; then
-    echo "System libsystemd.so.0 found; no private library link needed."
+    echo "System libsystemd.so.0 found."
 elif [ -e "$base/lib/libsystemd.so.0" ]; then
-    echo "Kept existing $base/lib/libsystemd.so.0"
+    echo "Warning: existing private $base/lib/libsystemd.so.0 was preserved."
+    echo "Its compatibility with Epic's service has not been verified." >&2
 else
-    elogind=
-    for candidate in /usr/lib64/libelogind.so.0 /usr/lib/libelogind.so.0 /lib64/libelogind.so.0 /lib/libelogind.so.0; do
-        if [ -e "$candidate" ]; then elogind=$candidate; break; fi
-    done
-    if [ -n "$elogind" ] && command -v readelf >/dev/null 2>&1 &&
-       readelf --dyn-syms --wide "$elogind" 2>/dev/null | grep -q 'sd_listen_fds' &&
-       readelf --dyn-syms --wide "$elogind" 2>/dev/null | grep -q 'sd_notify' &&
-       readelf --dyn-syms --wide "$elogind" 2>/dev/null | grep -q 'sd_is_socket'; then
-        ln -s "$elogind" "$base/lib/libsystemd.so.0"
-        echo "Linked private libsystemd.so.0 to $elogind after checking required symbols."
-    else
-        echo "Warning: no verified libsystemd.so.0 or suitable elogind library found." >&2
-        echo "Epic's setup/service may fail to load until the required library is supplied." >&2
-    fi
+    echo "No libsystemd.so.0 found; no elogind compatibility link was created."
+    echo "Inspect Epic's actual binary before selecting a compatibility library." >&2
 fi
 cat <<EOF
 Installed:
