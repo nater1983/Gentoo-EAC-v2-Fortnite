@@ -25,7 +25,7 @@ Run the installer as root:
 ```sh
 su -
 cd /path/to/Gentoo-EAC-v2-Fortnite/eac-sysvinit
-./install.sh
+sh ./install.sh
 ```
 
 The installer does not start the adapter, enable it at boot, modify
@@ -83,6 +83,9 @@ Disable by removing the marker and stopping the service:
 /etc/rc.d/rc.eac stop
 rm -f /var/lib/eac-sysvinit/enabled
 ```
+
+Remove the adapter with `sh ./uninstall.sh` from this directory. It leaves
+Epic's installed files and the service log alone.
 
 ## Library compatibility
 
