@@ -15,6 +15,7 @@ CONFIG=/etc/default/easyanticheat_eos
 : "${EAC_NONBLOCKING:=yes}"
 : "${EAC_LIB_DIR:=/usr/local/libexec/eac-sysvinit/lib}"
 : "${EAC_READY_TIMEOUT:=90}"
+: "${EAC_START_TIMEOUT:=10}"
 : "${EAC_ACTIVATE:=/usr/local/libexec/eac-sysvinit/eac-activate}"
 : "${EAC_PIDFILE:=/var/run/easyanticheat_eos.pid}"
 : "${EAC_LOGFILE:=/var/log/easyanticheat_eos.log}"
@@ -42,16 +43,38 @@ start_service() {
         --service-type "$EAC_SERVICE_TYPE" --nonblocking "$EAC_NONBLOCKING" \
         --lib-dir "$EAC_LIB_DIR" --ready-timeout "$EAC_READY_TIMEOUT"
     for pair in $EAC_DAEMON_ENV; do set -- "$@" --env "$pair"; done
+    case "$EAC_START_TIMEOUT" in
+        ''|*[!0-9]*) echo "Invalid EAC_START_TIMEOUT: $EAC_START_TIMEOUT" >&2; return 1 ;;
+    esac
+    [ "$EAC_START_TIMEOUT" -gt 0 ] || {
+        echo "EAC_START_TIMEOUT must be greater than zero." >&2
+        return 1
+    }
+
+    log_start=$(wc -l < "$EAC_LOGFILE") || return 1
     nohup "$EAC_ACTIVATE" "$@" >>"$EAC_LOGFILE" 2>&1 </dev/null &
     pid=$!
     echo "$pid" > "$EAC_PIDFILE"
-    sleep 1
-    if is_running; then
-        echo "EAC socket adapter started (pid $pid)."
-        return 0
-    fi
-    rm -f "$EAC_PIDFILE"
-    echo "EAC socket adapter failed to start; see $EAC_LOGFILE." >&2
+
+    count=0
+    while :; do
+        if ! is_running; then
+            rm -f "$EAC_PIDFILE"
+            echo "EAC socket adapter exited before becoming ready; see $EAC_LOGFILE." >&2
+            return 1
+        fi
+        if tail -n "+$((log_start + 1))" "$EAC_LOGFILE" |
+            grep -Fq "listening on @$EAC_SOCKET_NAME"; then
+            echo "EAC socket adapter is listening (pid $pid)."
+            return 0
+        fi
+        [ "$count" -lt "$EAC_START_TIMEOUT" ] || break
+        sleep 1
+        count=$((count + 1))
+    done
+
+    echo "EAC socket adapter did not become ready within $EAC_START_TIMEOUT seconds." >&2
+    stop_service
     return 1
 }
 stop_service() {
