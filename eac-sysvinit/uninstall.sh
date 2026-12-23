@@ -19,6 +19,12 @@ if [ -e "$rc" ]; then
         echo "Could not stop EAC adapter; leaving files in place." >&2
         exit 1
     }
+    status=0
+    "$rc" status >/dev/null 2>&1 || status=$?
+    [ "$status" -eq 3 ] || {
+        echo "EAC adapter is not confirmed stopped (status $status); leaving files in place." >&2
+        exit 1
+    }
 fi
 rm -f "$rc" "$base/eac-activate" "$base/bin/systemctl" "$base/bin/systemd-run"
 rm -f /var/lib/eac-sysvinit/enabled
