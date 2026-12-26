@@ -1,8 +1,8 @@
 #!/bin/bash
 # fetch-cachyos-eac: download CachyOS's signed EAC kernel, the signed boot manager
-# and the CA certificate, check them, and unpack them into ./staging. If Gentoo's
-# NVIDIA driver (x11-drivers/nvidia-drivers) is installed, the matching signed
-# NVIDIA modules are fetched too. Set EAC_NVIDIA=yes or EAC_NVIDIA=no to override.
+# and the CA certificate, check them, and unpack them into ./staging. If the
+# NVIDIA driver is installed, the matching signed NVIDIA modules are fetched too.
+# Set EAC_NVIDIA=yes or EAC_NVIDIA=no to override.
 #
 # Run it as your normal user. It writes only into this folder (packages/ and
 # staging/) and changes nothing on the system.
@@ -12,18 +12,18 @@
 #   ./fetch-cachyos-eac           download, check and unpack
 #
 # It refuses to go ahead when CachyOS's NVIDIA modules need a different driver
-# version than Gentoo has, so the files of a working setup are never replaced by
+# version than this system has, so the files of a working setup are never replaced by
 # ones that cannot be used. The packages are unpacked and checked in
 # ./staging.new and take the place of ./staging only when every check has
 # passed. The files that were there move to ./staging.previous for going back;
 # if they were never installed and ./staging.previous holds the kernel that is
 # installed, that one is kept instead.
 # EAC_NVIDIA_VERSION=x.y.z compares against that driver version instead of the
-# installed one, to check before you upgrade the driver on Gentoo.
+# installed one, to check before you upgrade the driver.
 # EAC_MIRROR names another mirror (the address that ends in /repo), and EAC_REPOS
 # other repositories on it, as "folder/name folder/name".
 set -euo pipefail
-export LC_ALL=C
+export LC_ALL=C PATH=$PATH:/usr/sbin:/sbin
 
 MIRROR=${EAC_MIRROR:-https://mirror.cachyos.org/repo}
 MIRROR=${MIRROR%/}
@@ -61,18 +61,20 @@ case "${1:-}" in
     *) echo "Usage: $0 [--list]" >&2; exit 2 ;;
 esac
 
-[ "$(id -u)" -ne 0 ] || die "Run this as your normal user, not with sudo."
+[ "$(id -u)" -ne 0 ] || die "Run this as your normal user, not as root."
 for tool in curl bsdtar sha256sum openssl modinfo; do
     command -v "$tool" >/dev/null || die "$tool is not installed."
 done
 
-# NVIDIA modules are needed exactly when Gentoo's NVIDIA driver is installed.
-# (A system without any x11-drivers package has no such folder; find then fails, which is fine.)
-nvidia_gentoo=$({ find /var/db/pkg/x11-drivers -maxdepth 1 -name 'nvidia-drivers-*' -printf '%f\n' 2>/dev/null || true; } \
-                | sed -E 's/^nvidia-drivers-//; s/-r[0-9]+$//' | head -1)
-nvidia_gentoo=${EAC_NVIDIA_VERSION:-$nvidia_gentoo}
+# NVIDIA modules are needed exactly when the NVIDIA driver is installed.
+# The driver's version is part of its library's name, whether it came from a
+# package or from NVIDIA's own installer.
+nvidia_installed=$(for lib in /usr/lib64/libnvidia-glcore.so.[0-9]*; do
+    if [ -e "$lib" ]; then echo "${lib##*.so.}"; fi
+done | sort -V | tail -1)
+nvidia_installed=${EAC_NVIDIA_VERSION:-$nvidia_installed}
 case "${EAC_NVIDIA:-auto}" in
-    auto) if [ -n "$nvidia_gentoo" ]; then want_nvidia=1; else want_nvidia=0; fi ;;
+    auto) if [ -n "$nvidia_installed" ]; then want_nvidia=1; else want_nvidia=0; fi ;;
     yes)  want_nvidia=1 ;;
     no)   want_nvidia=0 ;;
     *)    die "EAC_NVIDIA must be auto, yes or no." ;;
@@ -148,7 +150,7 @@ if [ "$want_nvidia" -eq 1 ] && [ "${version[linux-cachyos-eac]}" != "${version[$
     die "The kernel (${version[linux-cachyos-eac]}, from ${from[linux-cachyos-eac]}) and the NVIDIA modules (${version[$NVIDIA_PACKAGE]}, from ${from[$NVIDIA_PACKAGE]}) differ. The mirror is probably mid-update; try again later."
 fi
 if [ "$want_nvidia" -eq 0 ]; then
-    note "No NVIDIA modules: x11-drivers/nvidia-drivers is not installed (or EAC_NVIDIA=no)."
+    note "No NVIDIA modules: the NVIDIA driver is not installed (or EAC_NVIDIA=no)."
 fi
 
 # Compare with this system before anything is downloaded or replaced.
@@ -157,7 +159,7 @@ if [ "$want_nvidia" -eq 1 ]; then
     nvidia_needed=$(bsdtar -xOf "$pkgdir/${from[$NVIDIA_PACKAGE]##*/}.db" "${entry_of[$NVIDIA_PACKAGE]}" \
         | awk '/^%DEPENDS%$/ { on = 1; next } /^%/ { on = 0 } on && /^nvidia-utils=/ { sub(/^nvidia-utils=/, ""); print; exit }')
 fi
-installed_kernel=$(sed -n 's/^KERNEL_RELEASE=//p' /var/lib/eac-gentoo/state 2>/dev/null || true)
+installed_kernel=$(sed -n 's/^KERNEL_RELEASE=//p' /var/lib/eac-slackware/state 2>/dev/null || true)
 offered_kernel=${version[linux-cachyos-eac]}-cachyos-eac
 
 say "Compared with this system"
@@ -166,14 +168,14 @@ note "EAC kernel CachyOS offers:   $offered_kernel"
 nvidia_mismatch=0
 if [ "$want_nvidia" -eq 1 ]; then
     note "NVIDIA driver it is built for: ${nvidia_needed:-not stated in the index}"
-    note "NVIDIA driver on Gentoo:       ${nvidia_gentoo:-not installed}"
-    if [ -n "$nvidia_needed" ] && [ "$nvidia_needed" != "$nvidia_gentoo" ]; then
+    note "NVIDIA driver installed:       ${nvidia_installed:-not installed}"
+    if [ -n "$nvidia_needed" ] && [ "$nvidia_needed" != "$nvidia_installed" ]; then
         nvidia_mismatch=1
     fi
 fi
 if [ "$nvidia_mismatch" -eq 1 ]; then
-    note "Result: NOT usable yet. Gentoo needs x11-drivers/nvidia-drivers-$nvidia_needed first"
-    note "(or wait until CachyOS builds for ${nvidia_gentoo:-your version})."
+    note "Result: NOT usable yet. This system needs NVIDIA driver $nvidia_needed first"
+    note "(or wait until CachyOS builds for ${nvidia_installed:-your version})."
 elif [ "$installed_kernel" = "$offered_kernel" ]; then
     note "Result: you already have this kernel. Nothing to update."
 else
@@ -266,7 +268,7 @@ if command -v sbverify >/dev/null; then
         note "${signed#"$new"/}: signed by the CachyOS EAC CA"
     done
 else
-    note "sbverify is not installed yet (app-crypt/sbsigntools), so the signatures were not checked here."
+    note "sbverify is not installed yet (sbsigntools from SBo), so the signatures were not checked here."
     note "install-eac-boot checks them and refuses to continue without it."
 fi
 
@@ -276,16 +278,16 @@ nvidia_module=""
 if [ "$want_nvidia" -eq 1 ]; then
     nvidia_module=$(modinfo -F version "$nvidia_ko")
     note "NVIDIA modules built for:    $nvidia_module"
-    note "NVIDIA driver on Gentoo:     ${nvidia_gentoo:-not installed}"
+    note "NVIDIA driver installed:     ${nvidia_installed:-not installed}"
 else
     note "NVIDIA:                      not used on this system"
 fi
 
-if [ "$want_nvidia" -eq 1 ] && [ "$nvidia_module" != "$nvidia_gentoo" ]; then
+if [ "$want_nvidia" -eq 1 ] && [ "$nvidia_module" != "$nvidia_installed" ]; then
     echo
-    echo "The NVIDIA versions differ. The modules and Gentoo's driver must be exactly the same" >&2
-    echo "version, so install x11-drivers/nvidia-drivers-$nvidia_module on Gentoo first" >&2
-    echo "(or wait until CachyOS builds for ${nvidia_gentoo:-your version})." >&2
+    echo "The NVIDIA versions differ. The modules and the installed driver must be exactly the same" >&2
+    echo "version, so install NVIDIA driver $nvidia_module first" >&2
+    echo "(or wait until CachyOS builds for ${nvidia_installed:-your version})." >&2
     echo "Your current files in $staging were left as they are." >&2
     exit 3
 fi
@@ -322,5 +324,5 @@ in_place=1
 
 say "Done. The files are ready in $staging. Next: ./install-eac-boot --dry-run"
 if [ -f "$staging.previous/EAC-STAGING-INFO" ]; then
-    note "To go back to the previous kernel later: sudo EAC_STAGING=$staging.previous $here/install-eac-boot"
+    note "To go back to the previous kernel later, as root: EAC_STAGING=$staging.previous $here/install-eac-boot"
 fi

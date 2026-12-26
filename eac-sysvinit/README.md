@@ -18,43 +18,66 @@ the OpenRC implementation.
   `/etc/default/easyanticheat_eos`.
 - `install.sh`, `uninstall.sh`: install and remove the adapter.
 
-## Install and start
+## Install
 
-Run the installer as root:
+All commands are run as root from the folder that contains this README, unless
+stated otherwise.
 
-```sh
-su -
-cd /path/to/Gentoo-EAC-v2-Fortnite/eac-sysvinit
-sh ./install.sh
-```
+1. Install the adapter. It starts nothing, does not change `rc.local`, the boot
+   loader or the Secure Boot keys.
 
-The installer does not start the adapter, enable it at boot, modify
-`rc.local`, alter the bootloader, or change Secure Boot keys.
+   ```sh
+   sh ./install.sh
+   ```
 
-Start and inspect it manually:
+2. Mark it as enabled and start it. Epic's program can ask whether the service
+   is enabled, and an install does not set this mark by itself.
 
-```sh
-/etc/rc.d/rc.eac start
-/etc/rc.d/rc.eac status
-/usr/local/libexec/eac-sysvinit/eac-activate --check
-```
+   ```sh
+   mkdir -p /var/lib/eac-sysvinit
+   touch /var/lib/eac-sysvinit/enabled
+   /etc/rc.d/rc.eac start
+   /etc/rc.d/rc.eac status
+   ```
 
-The log is `/var/log/easyanticheat_eos.log`.
+3. Download Epic's setup program. The link is the one on Epic's setup guide:
 
-When invoking Epic's setup program, expose the compatibility commands
-only to that invocation. Add the private library directory to
-`LD_LIBRARY_PATH` only after a compatible library has been independently
-verified and placed there. For example:
+   ```sh
+   curl -fL -o easyanticheat_eos_setup https://modules-cdn.eac-prod.on.epicgames.com/service/linux_x64/easyanticheat_eos_setup
+   chmod +x easyanticheat_eos_setup
+   ```
 
-```sh
-PATH=/usr/local/libexec/eac-sysvinit/bin:$PATH \
-LD_LIBRARY_PATH=/usr/local/libexec/eac-sysvinit/lib \
-/usr/local/bin/easyanticheat_eos --help
-```
+4. Run it. The two settings in front apply to this one command: where the
+   `systemctl` stand-in is, and where the library is. Replace `USERNAME` with the
+   user who plays. Epic's program finds the user by itself only when it is
+   started through `sudo` or `pkexec`; from a root shell it needs `--uid`.
 
-Do not copy the shim to `/usr/bin/systemctl` or otherwise add it to the
-normal PATH. The exact setup invocation should follow Epic's instructions;
-the example above only shows the environment needed by the adapter.
+   ```sh
+   env PATH=/usr/local/libexec/eac-sysvinit/bin:$PATH \
+       LD_LIBRARY_PATH=/usr/local/libexec/eac-sysvinit/lib \
+       ./easyanticheat_eos_setup install standalone --uid=$(id -u USERNAME)
+   ```
+
+5. Compare the adapter with the unit files that Epic's program installed:
+
+   ```sh
+   /usr/local/libexec/eac-sysvinit/eac-activate --check
+   ```
+
+6. As the user who plays, ask Epic's program if everything is in place. It should
+   print `exit code: 0`.
+
+   ```sh
+   env PATH=/usr/local/libexec/eac-sysvinit/bin:$PATH \
+       LD_LIBRARY_PATH=/usr/local/libexec/eac-sysvinit/lib \
+       ./easyanticheat_eos_setup verify-installation standalone; echo "exit code: $?"
+   ```
+
+The log is `/var/log/easyanticheat_eos.log`. The commands Epic's program gave to
+the `systemctl` stand-in are in the system log under `eac-sysvinit-systemctl`.
+
+Do not copy the stand-in to `/usr/bin/systemctl` or otherwise add it to the
+normal PATH.
 
 ## Enable at boot on Slackware
 
@@ -88,19 +111,14 @@ rm -f /var/lib/eac-sysvinit/enabled
 Remove the adapter with `sh ./uninstall.sh` from this directory. It leaves
 Epic's installed files and the service log alone.
 
-## Library compatibility
+## Library
 
-Epic's binaries may request `libsystemd.so.0`. The installer checks
-whether a system-provided library is present, but does not create a
-compatibility link to elogind or modify the system library paths. An existing
-private library link is preserved, with a warning that its compatibility has
-not been verified.
-
-Do not substitute elogind based only on the presence of a few `sd_*` symbols.
-Inspect the actual Epic binary's required symbols and symbol versions, then
-validate the selected library with Epic's installation verification on the
-target Slackware system. Any compatibility library should remain private to
-this adapter; never create a global `libsystemd.so.0` link.
+Epic's programs need `libsystemd.so.0`, of which they use `sd_listen_fds`,
+`sd_notify` and a socket check. Slackware's elogind library provides them under
+the same version tags, so `install.sh` links
+`/usr/local/libexec/eac-sysvinit/lib/libsystemd.so.0` to
+`/lib64/libelogind.so.0`. Only Epic's programs use that folder. Never create a
+global `libsystemd.so.0` link.
 
 ## Scope and safety
 

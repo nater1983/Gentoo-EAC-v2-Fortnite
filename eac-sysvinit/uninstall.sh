@@ -38,8 +38,12 @@ if [ -e "$conf" ]; then
 fi
 if [ -L "$base/lib/libsystemd.so.0" ]; then
     target=$(readlink "$base/lib/libsystemd.so.0")
-    case "$target" in */libelogind.so.0) rm -f "$base/lib/libsystemd.so.0" ;; esac
+    case "$target" in
+        */libelogind.so.0|libsystemd.so.0.46.0) rm -f "$base/lib/libsystemd.so.0" ;;
+    esac
 fi
+# Installed by earlier versions of this adapter.
+rm -f "$base/lib/libsystemd.so.0.46.0"
 rmdir "$base/bin" 2>/dev/null || :
 rmdir "$base/lib" 2>/dev/null || echo "Kept $base/lib because it is not empty."
 rmdir "$base" 2>/dev/null || :

@@ -2,23 +2,18 @@
 # install-eac-boot: put the files that fetch-cachyos-eac unpacked into place and
 # create a separate boot entry for them.
 #
-#   ./install-eac-boot --dry-run     show every step, change nothing (no sudo needed)
-#   sudo ./install-eac-boot          do it
+#   ./install-eac-boot --dry-run     show every step, change nothing (no root needed)
+#   ./install-eac-boot               do it (as root)
 #
 # What it changes:
-#   /usr/lib/modules/<kernel>-cachyos-eac      the EAC kernel's modules (new folder)
-#   /var/lib/eac-gentoo/                       initramfs built by dracut, and a note of what was installed
+#   /lib/modules/<kernel>-cachyos-eac          the EAC kernel's modules (new folder)
+#   /var/lib/eac-slackware/                    initramfs built by dracut, and a note of what was installed
 #   <ESP>/EFI/cachyos-eac/                     signed boot manager, kernel, initramfs. They are written
 #                                              beside the ones in use and checked before they replace them.
 #   <ESP>/loader/                              one boot entry (and loader.conf if missing)
 #   one new firmware boot entry, NOT added to the boot order
 #   /usr/share/cachyos-eac/, /var/lib/sbctl/keys/custom/db/   the CA certificate
-#   /boot/bzImage-9999-eac-<kernel>-cachyos-eac   a copy of the signed kernel, so that kernel
-#                                              clean-up tools leave the EAC kernel alone
-#   /etc/xdg/eclean-kernel.rc                  only if eclean-kernel is installed and has no such file
-#   (neither of these two where the EFI partition holds unified kernel images or
-#   boot entries other than the EAC one; see "kernel clean-up tools" below)
-# What it never touches: GRUB, your Gentoo kernels, the boot order, Secure Boot keys.
+# What it never touches: your boot loader, your own kernels, the boot order, Secure Boot keys.
 #
 # <ESP> is the EFI system partition: EAC_ESP if that is set, else the one used by
 # the last installation, else the first of /boot/efi, /efi and /boot that is one.
@@ -30,8 +25,8 @@ export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 # Kernel options Easy Anti-Cheat checks for, as listed by CachyOS for its EAC kernel.
 EAC_REQ="lockdown=integrity lsm=landlock,lockdown,yama,integrity,bpf iommu.passthrough=0 intel_iommu=on module.sig_enforce=1 sysctl.kernel.kexec_load_disabled=1"
 ESP=${EAC_ESP:-}
-STATE=/var/lib/eac-gentoo/state
-LABEL=${EAC_LABEL:-Gentoo EAC}
+STATE=/var/lib/eac-slackware/state
+LABEL=${EAC_LABEL:-Slackware EAC}
 LOADER='\EFI\cachyos-eac\systemd-bootx64.efi'
 MIN_FREE_KB=400000
 
@@ -54,17 +49,15 @@ run() {
 }
 # Like run, for steps the Fortnite boot does not depend on: a failure is
 # reported and the installation goes on.
-soft_failures=0
 try() {
     echo "    + $*"
     if [ "$dry" -eq 0 ] && ! "$@"; then
         note "Warning: that step failed. The Fortnite boot does not depend on it, so the installation goes on."
-        soft_failures=$((soft_failures + 1))
     fi
 }
 
 if [ "$dry" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
-    die "Run this with sudo, or with --dry-run to see what it would do."
+    die "Run this as root, or with --dry-run to see what it would do."
 fi
 for tool in findmnt lsblk df modinfo depmod dracut efibootmgr openssl install cmp; do
     command -v "$tool" >/dev/null || die "$tool is not installed."
@@ -88,19 +81,24 @@ for needed in "$vmlinuz" "$sdboot" "$ca" "$ca_der" "$ca_sbctl"; do
     [ -f "$needed" ] || die "Missing: $needed"
 done
 note "Kernel: $krel"
+# rc.M runs DKMS at every boot. With headers in place it would build its own
+# module for this kernel, which is not signed by CachyOS.
+[ ! -e "$moddir/build/include" ] || die "$moddir contains kernel headers. DKMS would build unsigned modules for this kernel."
 
 nvidia_module=""
-# (A system without any x11-drivers package has no such folder; find then fails, which is fine.)
-nvidia_gentoo=$({ find /var/db/pkg/x11-drivers -maxdepth 1 -name 'nvidia-drivers-*' -printf '%f\n' 2>/dev/null || true; } \
-                | sed -E 's/^nvidia-drivers-//; s/-r[0-9]+$//' | head -1)
+# The driver's version is part of its library's name, whether it came from a
+# package or from NVIDIA's own installer.
+nvidia_installed=$(for lib in /usr/lib64/libnvidia-glcore.so.[0-9]*; do
+    if [ -e "$lib" ]; then echo "${lib##*.so.}"; fi
+done | sort -V | tail -1)
 if [ -f "$nvidia_ko" ]; then
-    [ -n "$nvidia_gentoo" ] || die "The downloaded files contain NVIDIA modules, but x11-drivers/nvidia-drivers is not installed."
+    [ -n "$nvidia_installed" ] || die "The downloaded files contain NVIDIA modules, but the NVIDIA driver is not installed."
     nvidia_module=$(modinfo -F version "$nvidia_ko")
-    [ "$nvidia_module" = "$nvidia_gentoo" ] \
-        || die "The NVIDIA modules are built for $nvidia_module but Gentoo has driver $nvidia_gentoo. They must be identical."
-    note "NVIDIA: modules and Gentoo's driver are both $nvidia_module"
-elif [ -n "$nvidia_gentoo" ]; then
-    die "Gentoo has the NVIDIA driver installed, but the downloaded files contain no NVIDIA modules. Run ./fetch-cachyos-eac again without EAC_NVIDIA=no."
+    [ "$nvidia_module" = "$nvidia_installed" ] \
+        || die "The NVIDIA modules are built for $nvidia_module but the installed driver is $nvidia_installed. They must be identical."
+    note "NVIDIA: modules and the installed driver are both $nvidia_module"
+elif [ -n "$nvidia_installed" ]; then
+    die "The NVIDIA driver is installed, but the downloaded files contain no NVIDIA modules. Run ./fetch-cachyos-eac again without EAC_NVIDIA=no."
 else
     # This path has not been run on real hardware yet.
     note "NVIDIA: not used on this system, so no NVIDIA modules are installed"
@@ -120,10 +118,10 @@ if command -v sbverify >/dev/null; then
     note "Kernel and boot manager: signed by the CachyOS EAC CA, one signature each"
     have_sbverify=1
 elif [ "$dry" -eq 1 ]; then
-    note "sbverify is not installed (app-crypt/sbsigntools): the real run stops here until it is."
+    note "sbverify is not installed (sbsigntools from SBo): the real run stops here until it is."
     have_sbverify=0
 else
-    die "sbverify is not installed. Install app-crypt/sbsigntools first; the signatures must be checked."
+    die "sbverify is not installed. Install sbsigntools from SBo first; the signatures must be checked."
 fi
 
 # ---------------------------------------------------------- where it will go
@@ -137,7 +135,7 @@ if [ -z "$ESP" ]; then
     for candidate in "$recorded" /boot/efi /efi /boot; do
         if [ -n "$candidate" ] && is_esp "$candidate"; then ESP=$candidate; break; fi
     done
-    [ -n "$ESP" ] || die "No EFI system partition is mounted at /boot/efi, /efi or /boot. Mount it, or name its mount point with EAC_ESP=/your/path (after sudo, not in front of it)."
+    [ -n "$ESP" ] || die "No EFI system partition is mounted at /boot/efi, /efi or /boot. Mount it, or name its mount point with EAC_ESP=/your/path."
 fi
 [ "$(findmnt -no TARGET --target "$ESP" 2>/dev/null)" = "$ESP" ] || die "$ESP is not a mount point."
 [ "$(findmnt -no FSTYPE "$ESP")" = vfat ] || die "$ESP is not a FAT file system."
@@ -150,7 +148,7 @@ read_only=0
 if findmnt -no OPTIONS "$ESP" | tr ',' '\n' | grep -qx ro; then read_only=1; fi
 note "$ESP is $esp_dev (disk $disk, partition $part), $((free_kb / 1024)) MB free, mounted $([ $read_only -eq 1 ] && echo read-only || echo read-write)"
 if [ "$dry" -eq 1 ] && [ ! -r "$ESP" ]; then
-    note "This user cannot look inside $ESP; where a step depends on what is there, the run with sudo may differ."
+    note "This user cannot look inside $ESP; where a step depends on what is there, the run as root may differ."
 fi
 dest=$ESP/EFI/cachyos-eac
 
@@ -183,7 +181,7 @@ fi
 base=${base% }
 [[ " $base " == *" root="* ]] || die "No root= option found for the boot entry."
 options="$base $EAC_REQ"
-entry_text=$(printf 'title   Gentoo (EAC, CachyOS kernel %s)\nlinux   /EFI/cachyos-eac/vmlinuz\ninitrd  /EFI/cachyos-eac/initrd\noptions %s\n' \
+entry_text=$(printf 'title   Slackware (EAC, CachyOS kernel %s)\nlinux   /EFI/cachyos-eac/vmlinuz\ninitrd  /EFI/cachyos-eac/initrd\noptions %s\n' \
              "${krel%-cachyos-eac}" "$options")
 say "The boot entry will be"
 printf '%s\n' "$entry_text" | sed 's/^/    /'
@@ -210,7 +208,7 @@ cleanup() {
 trap cleanup EXIT
 
 say "Installing the kernel modules"
-target=/usr/lib/modules/$krel
+target=/lib/modules/$krel
 run rm -rf -- "$target.new"
 run cp -dR --preserve=mode,timestamps -- "$moddir" "$target.new"
 run chown -R root:root -- "$target.new"
@@ -223,8 +221,8 @@ run rm -rf -- "$target.old"
 run depmod "$krel"
 
 say "Building the initramfs with dracut"
-run install -d /var/lib/eac-gentoo
-initramfs=/var/lib/eac-gentoo/initramfs-$krel.img
+run install -d /var/lib/eac-slackware
+initramfs=/var/lib/eac-slackware/initramfs-$krel.img
 # --no-uefi: where dracut is set up to build unified kernel images (uefi="yes"
 # in its settings), it would write one here too. The boot entry needs a plain
 # initramfs; given a unified kernel image, the kernel stops with "unable to
@@ -247,7 +245,7 @@ run install -d "$dest" "$ESP/loader/entries"
 # belong together. What remains is the instant of the four renames: if the
 # power fails right then, the set can be mixed, and running this script again
 # puts it right. eac-check tells whether the files belong together.
-entry=$ESP/loader/entries/gentoo-eac.conf
+entry=$ESP/loader/entries/slackware-eac.conf
 pending=("$dest/vmlinuz.new" "$dest/systemd-bootx64.efi.new" "$dest/initrd.new" "$entry.new")
 run rm -f -- "${pending[@]}"
 if [ "$dry" -eq 0 ]; then pending_on_esp=1; fi
@@ -278,95 +276,19 @@ if [ "$dry" -eq 0 ]; then
     sync -f "$dest"
 fi
 if [ ! -e "$ESP/loader/loader.conf" ]; then
-    echo "    + write $ESP/loader/loader.conf (default gentoo-eac.conf, timeout 3)"
+    echo "    + write $ESP/loader/loader.conf (default slackware-eac.conf, timeout 3)"
     if [ "$dry" -eq 0 ]; then
-        printf 'default gentoo-eac.conf\ntimeout 3\neditor no\n' > "$ESP/loader/loader.conf"
+        printf 'default slackware-eac.conf\ntimeout 3\neditor no\n' > "$ESP/loader/loader.conf"
     fi
 else
     note "$ESP/loader/loader.conf exists and is left as it is"
 fi
 
-# ------------------------------------------------ kernel clean-up tools
-# eclean-kernel reads the kernels in one of two layouts, and removes module
-# folders whose kernel it does not find, except those of the running kernel.
-#
-# Kernels in /boot, or in EFI/<distribution> on the EFI partition (its "std"
-# layout). Without the steps below two things go wrong:
-#  - the "loader" folder on the EFI partition makes it choose its Boot Loader
-#    Specification layout, in which it finds none of the Gentoo kernels and aborts;
-#  - in its standard layout it takes the EAC kernel's modules for leftovers,
-#    because that kernel's image is not in /boot, and removes them.
-# So it is kept on the standard layout, and a copy of the signed kernel is kept
-# in /boot under a name that GRUB does not pick up ("bzImage-") and that sorts
-# as the newest version ("9999"). That makes the EAC kernel a complete kernel
-# which is never offered for removal. It counts as one of the kernels that
-# "eclean-kernel -n" keeps.
-#
-# Unified kernel images in EFI/Linux, or boot entries other than the EAC one in
-# loader/entries: eclean-kernel chose the Boot Loader Specification layout
-# before this script added anything, and reads the kernels from there. On the
-# standard layout it would not see them, and with the copy in /boot it would
-# take their modules for leftovers. So here its settings are left alone and no
-# copy is kept in /boot. Nothing keeps it from removing the EAC kernel's modules
-# in that layout.
-#
-# None of this is needed to start the Fortnite boot, so a failure here does not
-# end the installation.
-say "Making kernel clean-up tools leave the EAC kernel alone"
-own_layout=""
-for dir in /boot/EFI /boot/efi /boot /efi; do   # where eclean-kernel looks
-    for found in "$dir"/EFI/Linux/*.efi "$dir"/loader/entries/*.conf; do
-        if [ -e "$found" ] && [ "${found##*/}" != gentoo-eac.conf ]; then own_layout=$found; break 2; fi
-    done
-done
-keep_image=/boot/bzImage-9999-eac-$krel
-eclean_layout=std
-if [ -n "$own_layout" ]; then
-    eclean_layout=bls
-    keep_image=""
-    note "Found $own_layout: a unified kernel image or a boot entry that is not the EAC one."
-    note "On such a system eclean-kernel reads the kernels from the EFI partition, so its settings"
-    note "are left alone and no kernel copy is kept in /boot. It then takes the EAC kernel's modules"
-    note "for leftovers, unless the EAC kernel is running. If that happens, run this script again."
-fi
-for old in /boot/bzImage-9999-eac-*-cachyos-eac /boot/initramfs-*-cachyos-eac.img \
-           /var/lib/eac-gentoo/initramfs-*-cachyos-eac.img; do
+# Initramfs images of earlier EAC kernels
+for old in /var/lib/eac-slackware/initramfs-*-cachyos-eac.img; do
     [ -e "$old" ] || continue
-    if [ "$old" != "$keep_image" ] && [ "$old" != "$initramfs" ]; then
-        try rm -f -- "$old"
-    fi
+    if [ "$old" != "$initramfs" ]; then try rm -f -- "$old"; fi
 done
-eclean_rc=/etc/xdg/eclean-kernel.rc
-eclean_rc_text='# added by install-eac-boot: keep eclean-kernel on the standard /boot layout.
-# The loader folder on the EFI partition would otherwise make it switch layouts and abort.
--L std'
-if [ "$eclean_layout" = bls ]; then
-    if [ -e "$eclean_rc" ] && [ "$(cat "$eclean_rc")" = "$eclean_rc_text" ]; then
-        note "$eclean_rc was written by an earlier run of this script. It keeps eclean-kernel"
-        note "on the standard layout, where it does not see kernels on the EFI partition, so it is removed."
-        try rm -f -- "$eclean_rc"
-    elif grep -q -s -F 'added by install-eac-boot' "$eclean_rc"; then
-        note "Warning: $eclean_rc was written by an earlier run of this script and changed since."
-        note "Take the line \"-L std\" out of it: on the standard layout eclean-kernel does not see"
-        note "kernels on the EFI partition, and can take their modules for leftovers."
-    fi
-else
-    try install -m 0644 "$vmlinuz" "$keep_image"
-    if ! command -v eclean-kernel >/dev/null; then
-        note "eclean-kernel is not installed, so it needs no settings"
-    elif [ ! -e "$eclean_rc" ]; then
-        echo "    + write $eclean_rc (-L std)"
-        if [ "$dry" -eq 0 ] && ! { install -d /etc/xdg && printf '%s\n' "$eclean_rc_text" > "$eclean_rc"; }; then
-            note "Warning: that step failed. The Fortnite boot does not depend on it, so the installation goes on."
-            soft_failures=$((soft_failures + 1))
-        fi
-    elif grep -q -E -- '(^|[[:space:]])(-L|--layout)([[:space:]=]|$)' "$eclean_rc"; then
-        note "$eclean_rc already sets a layout and is left as it is"
-    else
-        note "$eclean_rc exists without a layout setting. Add a line \"-L std\" to it,"
-        note "otherwise eclean-kernel aborts because of the loader folder on the EFI partition."
-    fi
-fi
 
 say "Firmware boot entry"
 existing=$(loader_entries "$partuuid" | head -1)
@@ -380,7 +302,7 @@ fi
 if [ -n "$existing" ]; then
     note "Boot$existing already points to the EAC boot manager on $esp_dev"
 else
-    # --create-only: the entry exists but is not put into the boot order, so GRUB stays first.
+    # --create-only: the entry exists but is not put into the boot order, so your boot loader stays first.
     run efibootmgr --quiet --create-only --disk "$disk" --part "$part" --label "$LABEL" --loader "$LOADER"
 fi
 
@@ -391,12 +313,12 @@ run install -D -m 0644 "$ca_sbctl" /var/lib/sbctl/keys/custom/db/cachyos-eac-ca.
 
 echo "    + write $STATE"
 if [ "$dry" -eq 0 ]; then
-    install -d /var/lib/eac-gentoo
-    printf 'KERNEL_RELEASE=%s\nNVIDIA_VERSION=%s\nINSTALLED=%s\nESP=%s\nESP_PARTUUID=%s\nECLEAN_LAYOUT=%s\n' \
-        "$krel" "$nvidia_module" "$(date +%Y-%m-%d)" "$ESP" "$partuuid" "$eclean_layout" > "$STATE"
+    install -d /var/lib/eac-slackware
+    printf 'KERNEL_RELEASE=%s\nNVIDIA_VERSION=%s\nINSTALLED=%s\nESP=%s\nESP_PARTUUID=%s\n' \
+        "$krel" "$nvidia_module" "$(date +%Y-%m-%d)" "$ESP" "$partuuid" > "$STATE"
 fi
 
-older=$(find /usr/lib/modules -mindepth 1 -maxdepth 1 -type d -name '*-cachyos-eac' ! -name "$krel" -printf '%p ' 2>/dev/null || true)
+older=$(find /lib/modules -mindepth 1 -maxdepth 1 -type d -name '*-cachyos-eac' ! -name "$krel" -printf '%p ' 2>/dev/null || true)
 if [ -n "$older" ] && [ "$dry" -eq 1 ]; then
     # Nothing was installed, so these still belong to the EAC kernel in use.
     say "Modules of other EAC kernels are on disk"
@@ -405,19 +327,19 @@ if [ -n "$older" ] && [ "$dry" -eq 1 ]; then
     note "uses the kernel that is installed now. Afterwards the installation says which are left over."
 elif [ -n "$older" ]; then
     say "Modules of older EAC kernels are still on disk"
-    if [[ " $older" == *" /usr/lib/modules/$(uname -r) "* ]]; then
-        note "/usr/lib/modules/$(uname -r) belongs to the kernel that is running right now."
+    if [[ " $older" == *" /lib/modules/$(uname -r) "* ]]; then
+        note "/lib/modules/$(uname -r) belongs to the kernel that is running right now."
         note "Keep it until you have restarted into the new kernel. After that it is no longer used."
-        note "A kernel clean-up tool removes such leftovers, or do it yourself after the restart:"
+        note "Remove it after the restart, as root:"
     else
-        note "They are no longer used. A kernel clean-up tool removes them as leftovers, or do it yourself:"
+        note "They are no longer used. Remove them as root:"
     fi
-    note "sudo rm -rf $older"
+    note "rm -rf $older"
 fi
 
 if [ "$dry" -eq 1 ]; then
     say "Dry run finished. Nothing was changed."
-    if [ "$have_sbverify" -eq 0 ]; then note "Install app-crypt/sbsigntools before the real run."; fi
+    if [ "$have_sbverify" -eq 0 ]; then note "Install sbsigntools from SBo before the real run."; fi
 else
     number=$(loader_entries "$partuuid" | head -1)
     say "Done"
@@ -427,9 +349,5 @@ else
     else
         note "Firmware entry: ${number:+Boot}${number:-not found} \"$LABEL\". It is not in the boot order, so your normal boot loader still starts by default."
     fi
-    note "Start it once with: sudo $here/eac-entry reboot"
-    if [ "$soft_failures" -gt 0 ]; then
-        note "Warning: $soft_failures step(s) for kernel clean-up tools failed; see the warnings above."
-        note "The Fortnite boot itself is installed. eac-check reports what is missing."
-    fi
+    note "Start it once, as root, with: $here/eac-entry reboot"
 fi

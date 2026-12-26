@@ -2,8 +2,8 @@
 # eac-check: read-only report on whether this boot meets what Easy Anti-Cheat
 # Linux v2 is reported to require. It changes nothing.
 #
-#   sudo ./eac-check      full report (the boot-chain checks need root)
-#   ./eac-check           same, with the root-only checks skipped
+#   ./eac-check      full report as root; as a normal user the root-only
+#                    checks are skipped
 #
 # All [ OK ] here means the system looks right. Whether a game starts is still
 # decided by Easy Anti-Cheat and the game.
@@ -14,7 +14,7 @@ EAC_REQ="lockdown=integrity lsm=landlock,lockdown,yama,integrity,bpf iommu.passt
 CA=/usr/share/cachyos-eac/cachyos-eac-ca.crt
 CA_NAME="CachyOS EAC CA"
 LOADER='\EFI\cachyos-eac\systemd-bootx64.efi'
-STATE=/var/lib/eac-gentoo/state
+STATE=/var/lib/eac-slackware/state
 # The EFI system partition: EAC_ESP if set, else the one install-eac-boot used.
 ESP=${EAC_ESP:-$(sed -n 's/^ESP=//p' "$STATE" 2>/dev/null)}
 ESP=${ESP:-/boot/efi}
@@ -77,7 +77,7 @@ if [[ "$release" == *-cachyos-eac ]]; then
     ok "Running CachyOS's EAC kernel ($release)"
 else
     fail "Running $release, not the EAC kernel"
-    hint "Start the \"Gentoo EAC\" firmware entry. The checks below describe the kernel that is running now."
+    hint "Start the \"Slackware EAC\" firmware entry. The checks below describe the kernel that is running now."
 fi
 cmdline=" $(cat /proc/cmdline) "
 missing=""
@@ -123,13 +123,24 @@ elif ! grep -qx -e DMA -e DMA-FQ /sys/kernel/iommu_groups/*/type; then
     fail "The IOMMU is in passthrough mode"
 else
     bypassed=""
+    amd_gpus=""
     for group in /sys/kernel/iommu_groups/*; do
         if [ "$(cat "$group/type")" = identity ]; then
-            bypassed+=" $(ls "$group/devices" | tr '\n' ' ')"
+            for device in "$group"/devices/*; do
+                # The kernel keeps some AMD GPUs in this mode by itself.
+                if [ "$(cat "$device/vendor")" = 0x1002 ] && [[ "$(cat "$device/class")" == 0x03* ]]; then
+                    amd_gpus+=" ${device##*/}"
+                else
+                    bypassed+=" ${device##*/}"
+                fi
+            done
         fi
     done
+    if [ -n "$amd_gpus" ]; then
+        printf '[WARN] The IOMMU is bypassed by an AMD GPU (kernel default):%s\n' "$amd_gpus"
+    fi
     if [ -z "$bypassed" ]; then
-        ok "The IOMMU is on and translating for every device"
+        ok "The IOMMU is on and translating for every ${amd_gpus:+other }device"
     else
         fail "These devices bypass the IOMMU:$bypassed"
     fi
@@ -137,16 +148,19 @@ fi
 
 # -------------------------------------------------------------------- NVIDIA
 section "NVIDIA"
-userspace=$(find /var/db/pkg/x11-drivers -maxdepth 1 -name 'nvidia-drivers-*' -printf '%f\n' 2>/dev/null \
-            | sed -E 's/^nvidia-drivers-//; s/-r[0-9]+$//' | head -1)
+# The driver's version is part of its library's name, whether it came from a
+# package or from NVIDIA's own installer.
+userspace=$(for lib in /usr/lib64/libnvidia-glcore.so.[0-9]*; do
+    if [ -e "$lib" ]; then echo "${lib##*.so.}"; fi
+done | sort -V | tail -1)
 if [ -z "$userspace" ] && [ ! -r /proc/driver/nvidia/version ]; then
     printf '[ -- ] No NVIDIA driver is installed on this system; nothing to check\n'
 elif [ -r /proc/driver/nvidia/version ]; then
     module=$(awk '/NVRM version/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+(\.[0-9]+)?$/) { print $i; exit } }' /proc/driver/nvidia/version)
     if [ -n "$module" ] && [ "$module" = "$userspace" ]; then
-        ok "NVIDIA module and Gentoo's driver are both $module"
+        ok "NVIDIA module and the installed driver are both $module"
     else
-        fail "NVIDIA module is ${module:-unknown} but Gentoo's driver is ${userspace:-not installed}"
+        fail "NVIDIA module is ${module:-unknown} but the installed driver is ${userspace:-not installed}"
     fi
 else
     fail "The NVIDIA module is not loaded"
@@ -185,9 +199,9 @@ signed_by_cachyos() {
 if [ "$have_ca" -eq 0 ]; then
     :
 elif [ "$root" -eq 0 ]; then
-    skip "Whether the $CA_NAME is enrolled in the firmware (needs sudo)"
+    skip "Whether the $CA_NAME is enrolled in the firmware (needs root)"
 elif ! command -v sbctl >/dev/null; then
-    skip "Whether the $CA_NAME is enrolled in the firmware (install app-crypt/sbctl)"
+    skip "Whether the $CA_NAME is enrolled in the firmware (install sbctl)"
 else
     found=0
     if sbctl --disable-landlock --quiet export-enrolled-keys --dir "$tmp/keys" >/dev/null 2>&1; then
@@ -211,9 +225,9 @@ fi
 if [ "$have_ca" -eq 0 ]; then
     :
 elif [ "$root" -eq 0 ]; then
-    skip "Which certificate verified this boot (needs sudo)"
+    skip "Which certificate verified this boot (needs root)"
 elif ! command -v tpm2_eventlog >/dev/null; then
-    skip "Which certificate verified this boot (install app-crypt/tpm2-tools)"
+    skip "Which certificate verified this boot (install tpm2-tools)"
 else
     tpm2_eventlog /sys/kernel/security/tpm0/binary_bios_measurements > "$tmp/eventlog" 2>/dev/null
     if [ ! -s "$tmp/eventlog" ]; then
@@ -254,7 +268,7 @@ fi
 # ----------------------------------------------------------- installed files
 # These can be checked from the normal boot too, before restarting into the EAC boot.
 section "Installed files"
-repair="Repair: sudo ./install-eac-boot"
+repair="Repair, as root: ./install-eac-boot"
 installed=$(sed -n 's/^KERNEL_RELEASE=//p' "$STATE" 2>/dev/null)
 if [ "$have_ca" -eq 0 ]; then
     fail "The certificate file is missing ($CA)"
@@ -262,36 +276,23 @@ if [ "$have_ca" -eq 0 ]; then
 fi
 if [ -z "$installed" ]; then
     fail "No record of an installed EAC kernel ($STATE)"
-    hint "Run: sudo ./install-eac-boot"
+    hint "Run as root: ./install-eac-boot"
 else
-    if [ -d "/usr/lib/modules/$installed/kernel" ]; then
+    if [ -d "/lib/modules/$installed/kernel" ]; then
         ok "The modules of the EAC kernel are in place ($installed)"
     else
-        fail "The modules of the EAC kernel are missing (/usr/lib/modules/$installed)"
-        hint "Something removed them, for example a kernel clean-up. $repair"
-    fi
-    if command -v eclean-kernel >/dev/null; then
-        # bls: install-eac-boot found unified kernel images or boot entries other than
-        # the EAC one, and left eclean-kernel as it was. Older records have no such line.
-        if [ "$(sed -n 's/^ECLEAN_LAYOUT=//p' "$STATE" 2>/dev/null)" = bls ]; then
-            printf '[NOTE] %s\n' "Nothing keeps eclean-kernel from removing the EAC kernel's modules on this boot layout"
-            hint "It leaves them alone while the EAC kernel is running. If they are gone: sudo ./install-eac-boot"
-        elif [ -e "/boot/bzImage-9999-eac-$installed" ]; then
-            ok "Kernel clean-up tools will leave the EAC kernel alone"
-        else
-            fail "A kernel clean-up could remove the EAC kernel's modules, or abort"
-            hint "Current versions of install-eac-boot take care of this. $repair"
-        fi
+        fail "The modules of the EAC kernel are missing (/lib/modules/$installed)"
+        hint "Something removed them. $repair"
     fi
 fi
 
 # The boot files on the EFI partition: all there, signed, and belonging together.
 boot=$ESP/EFI/cachyos-eac
-entry=$ESP/loader/entries/gentoo-eac.conf
+entry=$ESP/loader/entries/slackware-eac.conf
 if [ "$(findmnt -no TARGET --target "$ESP" 2>/dev/null)" != "$ESP" ]; then
     skip "The boot files ($ESP is not mounted)"
 elif [ "$root" -eq 0 ] && { [ ! -r "$ESP" ] || [ ! -x "$ESP" ]; }; then
-    skip "The boot files on $ESP (needs sudo)"
+    skip "The boot files on $ESP (needs root)"
 else
     if [ "$have_ca" -eq 1 ] && command -v sbverify >/dev/null; then
         signed_by_cachyos "$boot/systemd-bootx64.efi" "The boot manager"
@@ -306,11 +307,11 @@ else
             fi
         done
         if [ "$have_ca" -eq 1 ]; then
-            skip "Signatures of the boot files (install app-crypt/sbsigntools)"
+            skip "Signatures of the boot files (install sbsigntools)"
         fi
     fi
-    if [ -n "$installed" ] && [ -f "$boot/vmlinuz" ] && [ -r "/usr/lib/modules/$installed/vmlinuz" ]; then
-        if cmp -s "$boot/vmlinuz" "/usr/lib/modules/$installed/vmlinuz"; then
+    if [ -n "$installed" ] && [ -f "$boot/vmlinuz" ] && [ -r "/lib/modules/$installed/vmlinuz" ]; then
+        if cmp -s "$boot/vmlinuz" "/lib/modules/$installed/vmlinuz"; then
             ok "The kernel on the EFI partition is the installed EAC kernel"
         else
             fail "The kernel on the EFI partition is not the installed EAC kernel ($installed)"
@@ -323,8 +324,8 @@ else
     elif [ "$(od -An -tx1 -N2 "$boot/initrd" 2>/dev/null | tr -d ' \n')" = 4d5a ]; then
         fail "The initramfs is an EFI program (a unified kernel image), which the kernel cannot use as one"
         hint "$repair"
-    elif [ -n "$installed" ] && [ -r "/var/lib/eac-gentoo/initramfs-$installed.img" ]; then
-        if cmp -s "$boot/initrd" "/var/lib/eac-gentoo/initramfs-$installed.img"; then
+    elif [ -n "$installed" ] && [ -r "/var/lib/eac-slackware/initramfs-$installed.img" ]; then
+        if cmp -s "$boot/initrd" "/var/lib/eac-slackware/initramfs-$installed.img"; then
             ok "The initramfs is the one built for the installed EAC kernel"
         else
             fail "The initramfs on the EFI partition is not the one built for the installed EAC kernel ($installed)"
@@ -400,14 +401,14 @@ if awk '$NF == "@easyanticheat_eos" && $4 == "00010000" { found = 1 } END { exit
     ok "The Easy Anti-Cheat socket @easyanticheat_eos is listening"
 else
     fail "Nothing is listening on @easyanticheat_eos"
-    hint "On OpenRC: sudo rc-service easyanticheat_eos start"
+    hint "As root: /etc/rc.d/rc.eac start"
 fi
 
 echo
 if [ "$fails" -eq 0 ] && [ "$skips" -eq 0 ]; then
     echo "All checks passed."
 elif [ "$fails" -eq 0 ]; then
-    echo "No failures, but $skips check(s) were skipped. Run it with sudo for the full report."
+    echo "No failures, but $skips check(s) were skipped. Run it as root for the full report."
 else
     echo "$fails check(s) failed, $skips skipped."
 fi
