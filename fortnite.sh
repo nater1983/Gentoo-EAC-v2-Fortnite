@@ -36,5 +36,5 @@ if [ -r /proc/driver/nvidia/version ]; then
     export VKD3D_FILTER_DEVICE_NAME=NVIDIA
 fi
 
-export LD_LIBRARY_PATH=/usr/libexec/eac-sysvinit/lib
+export LD_LIBRARY_PATH=/usr/local/libexec/eac-sysvinit/lib
 exec "$launcher"
