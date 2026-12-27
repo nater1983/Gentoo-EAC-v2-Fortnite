@@ -4,7 +4,7 @@ Step by step, for Slackware64-current (the development branch) with SysVinit and
 
 This adds a second boot entry, **Slackware EAC**, to an existing Slackware. It starts the same system with the signed boot manager, kernel and NVIDIA modules that CachyOS publishes for Easy Anti-Cheat Linux v2. Your own kernel and boot loader are not changed. Nothing is spoofed or bypassed.
 
-In this branch the scripts in `eac-boot/` are the Slackware version. `README.md` describes the original Gentoo setup, so follow this file and not that one. `gui/` and `eac-boot/tests/` still expect the Gentoo names and do not work with these scripts yet.
+In this branch the scripts in `eac-boot/` are the Slackware version. `gui/` and `eac-boot/tests/` still expect the Gentoo names and do not work with these scripts yet.
 
 ## What was tested
 
@@ -179,6 +179,7 @@ Add this to `/etc/rc.d/rc.local`:
 case "$(uname -r)" in
   *-cachyos-eac)
     grep -q securityfs /proc/mounts || mount -t securityfs securityfs /sys/kernel/security
+    [ ! -x /usr/bin/nvidia-modprobe ] || /usr/bin/nvidia-modprobe -u -c=0
     [ ! -x /etc/rc.d/rc.eac ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || /etc/rc.d/rc.eac start
     ;;
 esac
@@ -191,6 +192,8 @@ chmod +x /etc/rc.d/rc.local
 It runs only on the EAC kernel, so nothing changes when you start your normal Slackware. There, start the adapter by hand if you need it: `/etc/rc.d/rc.eac start`.
 
 `securityfs` is needed because Slackware does not mount it. The state of the kernel lockdown, the security modules and the TPM boot log are read from there. Without it `eac-check` reports two failures that are not real.
+
+`nvidia-modprobe` loads `nvidia-uvm`, which nothing else loads at boot. Without it DirectX 12 could not start on our machine: the game fell back to DirectX 11 without saying so, and froze. Without an NVIDIA driver the line does nothing.
 
 ## Step 4: download and install the EAC kernel
 
@@ -304,18 +307,17 @@ You want no `[FAIL]`. The `[SKIP]` for `tpm2-tools` and the `[WARN]` for an AMD 
 
 In Slackware EAC, as your normal user:
 
-1. Download the Linux AppImage from https://launcher.epicgames.com and **put it on your Desktop**. The script looks for it only there.
-2. Copy `fortnite.sh` from this folder to your Desktop too:
+1. Copy `fortnite.sh` from this folder to your Desktop:
 
    ```sh
    cp fortnite.sh "$(xdg-user-dir DESKTOP)"/
    chmod +x "$(xdg-user-dir DESKTOP)"/fortnite.sh
    ```
 
-3. Double-click `fortnite.sh` on the Desktop. If the desktop asks, choose Execute.
-4. Sign in, install Fortnite and start it. If the launcher offers to download its Proton runtime, accept.
+2. Double-click `fortnite.sh` on the Desktop. If the desktop asks, choose Execute. The first time it downloads the launcher to your Desktop, which shows no window until it is done.
+3. Sign in, install Fortnite and start it. If the launcher offers to download its Proton runtime, accept.
 
-From then on, `fortnite.sh` is all you need to play. It uses the newest launcher it finds on the Desktop and makes it executable if needed.
+From then on, `fortnite.sh` is all you need to play. **Keep the launcher on the Desktop**, the script looks for it only there. It uses the newest one it finds and makes it executable if needed. If the download fails, get the Linux AppImage from https://launcher.epicgames.com and put it there yourself.
 
 ### Two graphics cards
 
@@ -361,6 +363,7 @@ Check with `nvidia-smi` while the game runs: Fortnite must be in the list. In th
 | Boot stops at the root file system check | Disk names swapped, see step 1 |
 | `uname -r` shows your own kernel after `eac-entry reboot` | The firmware ignored it. Choose Slackware EAC in its boot menu |
 | Slackware EAC is not in the firmware's boot menu | `./eac-entry add-to-order` |
+| Fortnite freezes, "Application Hang Detected", `Xid 109` in `dmesg`, or the Rendering Mode always goes back to Performance | Look for `/dev/nvidia-uvm`. If it is missing, run `nvidia-modprobe -u -c=0` as root and start the game again, see step 3 |
 | Nothing starts with Secure Boot on | Switch it off in the firmware |
 
 The log of the anti-cheat service is `/var/log/easyanticheat_eos.log`.
