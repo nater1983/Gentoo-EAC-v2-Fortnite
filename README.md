@@ -178,9 +178,6 @@ Add this to `/etc/rc.d/rc.local`:
 ```sh
 case "$(uname -r)" in
   *-cachyos-eac)
-    grep -q securityfs /proc/mounts || mount -t securityfs securityfs /sys/kernel/security
-    [ ! -x /usr/bin/nvidia-modprobe ] || /usr/bin/nvidia-modprobe -u -c=0
-    [ "$(cat /proc/sys/vm/max_map_count)" -ge 1048576 ] || echo 1048576 > /proc/sys/vm/max_map_count
     [ ! -x /etc/rc.d/rc.eac ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || /etc/rc.d/rc.eac start
     ;;
 esac
@@ -192,11 +189,13 @@ chmod +x /etc/rc.d/rc.local
 
 It runs only on the EAC kernel, so nothing changes when you start your normal Slackware. There, start the adapter by hand if you need it: `/etc/rc.d/rc.eac start`.
 
-`securityfs` is needed because Slackware does not mount it. The state of the kernel lockdown, the security modules and the TPM boot log are read from there. Without it `eac-check` reports two failures that are not real.
+Besides the service, `rc.eac start` sets up three things that the game needs and Slackware does not do at boot. An older `rc.local` block that does them itself can stay, but is no longer needed.
 
-`nvidia-modprobe` loads `nvidia-uvm`, which nothing else loads at boot. Without it DirectX 12 could not start on our machine: the game fell back to DirectX 11 without saying so, and froze. Without an NVIDIA driver the line does nothing.
+It mounts `securityfs`, which Slackware does not. The state of the kernel lockdown, the security modules and the TPM boot log are read from there. Without it `eac-check` reports two failures that are not real.
 
-`vm.max_map_count` limits how many memory areas one program can have. The kernel's default is 65530, and Proton asks for 1048576. With the default, Fortnite closed without any message almost every time we left a match for the lobby. With 1048576 it stopped. To see the value now: `cat /proc/sys/vm/max_map_count`.
+If the NVIDIA driver is installed, it loads `nvidia-uvm`, which nothing else loads at boot. Without it DirectX 12 could not start on our machine: the game fell back to DirectX 11 without saying so, and froze.
+
+It raises `vm.max_map_count` if it is lower than 1048576. This limits how many memory areas one program can have. The kernel's default is 65530, and Proton asks for 1048576. With the default, Fortnite closed without any message almost every time we left a match for the lobby. With 1048576 it stopped. To see the value now: `cat /proc/sys/vm/max_map_count`.
 
 ## Step 4: download and install the EAC kernel
 
@@ -362,12 +361,12 @@ Check with `nvidia-smi` while the game runs: Fortnite must be in the list. In th
 | "Unable to infer UID from pkexec/sudo" | Add `--uid=` as in step 3 |
 | `verify-installation` exits with 9 | The adapter is not running: `/etc/rc.d/rc.eac start` |
 | `verify-installation` exits with 22 | That user is not authorized. Run Epic's setup again with the right user |
-| `eac-check`: lockdown and BPF LSM fail, "No such file" | `securityfs` is not mounted, see step 3 |
+| `eac-check`: lockdown and BPF LSM fail, "No such file" | `securityfs` is not mounted. Run `/etc/rc.d/rc.eac start` as root, see step 3 |
 | Boot stops at the root file system check | Disk names swapped, see step 1 |
 | `uname -r` shows your own kernel after `eac-entry reboot` | The firmware ignored it. Choose Slackware EAC in its boot menu |
 | Slackware EAC is not in the firmware's boot menu | `./eac-entry add-to-order` |
-| Fortnite freezes, "Application Hang Detected", `Xid 109` in `dmesg`, or the Rendering Mode always goes back to Performance | Look for `/dev/nvidia-uvm`. If it is missing, run `nvidia-modprobe -u -c=0` as root and start the game again, see step 3 |
-| Fortnite closes without a message when you go from a match back to the lobby | `cat /proc/sys/vm/max_map_count` must show 1048576 or more. If it does not, run `echo 1048576 > /proc/sys/vm/max_map_count` as root and start the game again, see step 3 |
+| Fortnite freezes, "Application Hang Detected", `Xid 109` in `dmesg`, or the Rendering Mode always goes back to Performance | Look for `/dev/nvidia-uvm`. If it is missing, run `/etc/rc.d/rc.eac start` as root and start the game again, see step 3 |
+| Fortnite closes without a message when you go from a match back to the lobby | `cat /proc/sys/vm/max_map_count` must show 1048576 or more. If it does not, run `/etc/rc.d/rc.eac start` as root and start the game again, see step 3 |
 | Nothing starts with Secure Boot on | Switch it off in the firmware |
 
 The log of the anti-cheat service is `/var/log/easyanticheat_eos.log`.
