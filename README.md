@@ -8,18 +8,19 @@ In this branch the scripts in `eac-boot/` are the Slackware version. `gui/` and 
 
 ## What was tested
 
-One machine, 2026-12-26:
+One machine, 2026-12-26 and 2026-12-27:
 
 | Part | Used |
 |---|---|
 | Mini PC | AOOSTAR GEM10, AMI firmware |
 | CPU | AMD Ryzen 7 6800H |
-| Graphics | NVIDIA RTX 3090 Ti on OCuLink, plus the Radeon 680M in the CPU. The monitor is connected to the Radeon |
+| Graphics | NVIDIA RTX 3090 Ti on OCuLink, plus the Radeon 680M in the CPU. Played with the monitor on the Radeon (HDMI) and on the RTX (DisplayPort) |
 | System | Slackware64-current, kernel 7.3.11, elogind 257.16, dracut 113, cgroup v1, GRUB, Plasma on Wayland |
 | EAC kernel | `linux-cachyos-eac` 7.4.0-5 |
 | NVIDIA driver | 620.85.02 |
+| Proton | GE-Proton11-14, the one Epic's launcher downloads. The game ran with DirectX 12 |
 
-Result: `eac-check` had no failures with Secure Boot on, Epic's `verify-installation` returned 0, and Fortnite was played online on the RTX 3090 Ti.
+Result: `eac-check` had no failures with Secure Boot on, Epic's `verify-installation` returned 0, and Fortnite was played online on the RTX 3090 Ti, several matches with a normal return to the lobby.
 
 Anything marked *untested* below was not run by us. Slackware 15.0 is untested. Epic does not list Slackware as supported and can change its requirements at any time.
 
@@ -401,6 +402,7 @@ The log of the anti-cheat service is `/var/log/easyanticheat_eos.log`.
 - Uses Slackware's `/lib64/libelogind.so.0` through a private link. The bundled `libsystemd.so.0.46.0` binary is gone. `install.sh` stops if elogind is missing, and replaces the library of an earlier install.
 - `uninstall.sh` also removes the library.
 - Waits 90 seconds for Epic's service to report ready, instead of 10.
+- `rc.eac start` also mounts `securityfs`, loads `nvidia-uvm` and raises `vm.max_map_count`, see step 3.
 
 `eac-boot/`:
 
@@ -412,7 +414,7 @@ The log of the anti-cheat service is `/var/log/easyanticheat_eos.log`.
 - The parts for Gentoo's `eclean-kernel` are gone, including the kernel copy in `/boot`.
 - Named "Slackware EAC", with its state in `/var/lib/eac-slackware`.
 
-`fortnite.sh` is new. It starts the launcher from the Desktop.
+`fortnite.sh` is new. It starts the launcher from the Desktop, downloads it first if it is missing, and picks the NVIDIA card when there are two.
 
 ## Credits
 
