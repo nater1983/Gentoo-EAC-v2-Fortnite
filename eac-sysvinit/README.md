@@ -88,12 +88,15 @@ scripts.
 
 After reviewing the change, add this to
 `/etc/rc.d/rc.local` if you want the adapter to start automatically. It runs
-only on the EAC kernel, and mounts `securityfs`, which Slackware does not:
+only on the EAC kernel, mounts `securityfs`, which Slackware does not, and
+loads `nvidia-uvm` if the NVIDIA driver is installed. The game needs it for
+DirectX 12:
 
 ```sh
 case "$(uname -r)" in
   *-cachyos-eac)
     grep -q securityfs /proc/mounts || mount -t securityfs securityfs /sys/kernel/security
+    [ ! -x /usr/bin/nvidia-modprobe ] || /usr/bin/nvidia-modprobe -u -c=0
     [ ! -x /etc/rc.d/rc.eac ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || /etc/rc.d/rc.eac start
     ;;
 esac
