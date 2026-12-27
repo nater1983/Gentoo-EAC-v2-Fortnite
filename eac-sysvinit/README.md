@@ -90,13 +90,16 @@ After reviewing the change, add this to
 `/etc/rc.d/rc.local` if you want the adapter to start automatically. It runs
 only on the EAC kernel, mounts `securityfs`, which Slackware does not, and
 loads `nvidia-uvm` if the NVIDIA driver is installed. The game needs it for
-DirectX 12:
+DirectX 12. It also raises `vm.max_map_count` to the 1048576 that Proton asks
+for. With the kernel's default, 65530, the game closed on the way back to the
+lobby:
 
 ```sh
 case "$(uname -r)" in
   *-cachyos-eac)
     grep -q securityfs /proc/mounts || mount -t securityfs securityfs /sys/kernel/security
     [ ! -x /usr/bin/nvidia-modprobe ] || /usr/bin/nvidia-modprobe -u -c=0
+    [ "$(cat /proc/sys/vm/max_map_count)" -ge 1048576 ] || echo 1048576 > /proc/sys/vm/max_map_count
     [ ! -x /etc/rc.d/rc.eac ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || /etc/rc.d/rc.eac start
     ;;
 esac

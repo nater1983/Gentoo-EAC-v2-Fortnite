@@ -180,6 +180,7 @@ case "$(uname -r)" in
   *-cachyos-eac)
     grep -q securityfs /proc/mounts || mount -t securityfs securityfs /sys/kernel/security
     [ ! -x /usr/bin/nvidia-modprobe ] || /usr/bin/nvidia-modprobe -u -c=0
+    [ "$(cat /proc/sys/vm/max_map_count)" -ge 1048576 ] || echo 1048576 > /proc/sys/vm/max_map_count
     [ ! -x /etc/rc.d/rc.eac ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || /etc/rc.d/rc.eac start
     ;;
 esac
@@ -194,6 +195,8 @@ It runs only on the EAC kernel, so nothing changes when you start your normal Sl
 `securityfs` is needed because Slackware does not mount it. The state of the kernel lockdown, the security modules and the TPM boot log are read from there. Without it `eac-check` reports two failures that are not real.
 
 `nvidia-modprobe` loads `nvidia-uvm`, which nothing else loads at boot. Without it DirectX 12 could not start on our machine: the game fell back to DirectX 11 without saying so, and froze. Without an NVIDIA driver the line does nothing.
+
+`vm.max_map_count` limits how many memory areas one program can have. The kernel's default is 65530, and Proton asks for 1048576. With the default, Fortnite closed without any message almost every time we left a match for the lobby. With 1048576 it stopped. To see the value now: `cat /proc/sys/vm/max_map_count`.
 
 ## Step 4: download and install the EAC kernel
 
@@ -364,6 +367,7 @@ Check with `nvidia-smi` while the game runs: Fortnite must be in the list. In th
 | `uname -r` shows your own kernel after `eac-entry reboot` | The firmware ignored it. Choose Slackware EAC in its boot menu |
 | Slackware EAC is not in the firmware's boot menu | `./eac-entry add-to-order` |
 | Fortnite freezes, "Application Hang Detected", `Xid 109` in `dmesg`, or the Rendering Mode always goes back to Performance | Look for `/dev/nvidia-uvm`. If it is missing, run `nvidia-modprobe -u -c=0` as root and start the game again, see step 3 |
+| Fortnite closes without a message when you go from a match back to the lobby | `cat /proc/sys/vm/max_map_count` must show 1048576 or more. If it does not, run `echo 1048576 > /proc/sys/vm/max_map_count` as root and start the game again, see step 3 |
 | Nothing starts with Secure Boot on | Switch it off in the firmware |
 
 The log of the anti-cheat service is `/var/log/easyanticheat_eos.log`.
