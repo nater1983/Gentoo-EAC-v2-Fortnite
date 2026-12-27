@@ -11,7 +11,8 @@ the OpenRC implementation.
 - `eac-activate`: provides the abstract Unix socket, systemd-compatible
   socket handoff, and readiness notification behavior required by Epic's
   unmodified service.
-- `rc.eac`: SysVinit service controller with a PID file and log.
+- `rc.eac`: SysVinit service controller with a PID file and log. `start` also
+  sets up what the game needs from the system, see "Enable at boot".
 - `systemctl`, `systemd-run`: private compatibility commands for Epic's
   setup program. They must never be installed on the system PATH.
 - `easyanticheat_eos.conf`: defaults installed as
@@ -88,19 +89,28 @@ scripts.
 
 After reviewing the change, add this to
 `/etc/rc.d/rc.local` if you want the adapter to start automatically. It runs
-only on the EAC kernel, mounts `securityfs`, which Slackware does not, and
-loads `nvidia-uvm` if the NVIDIA driver is installed. The game needs it for
-DirectX 12:
+only on the EAC kernel:
 
 ```sh
 case "$(uname -r)" in
   *-cachyos-eac)
-    grep -q securityfs /proc/mounts || mount -t securityfs securityfs /sys/kernel/security
-    [ ! -x /usr/bin/nvidia-modprobe ] || /usr/bin/nvidia-modprobe -u -c=0
     [ ! -x /etc/rc.d/rc.eac ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || /etc/rc.d/rc.eac start
     ;;
 esac
 ```
+
+`rc.eac start` first does three things that Slackware does not do at boot. If
+one of them fails it says so and starts the service anyway:
+
+- mounts `securityfs`
+- loads `nvidia-uvm` if the NVIDIA driver is installed. The game needs it for
+  DirectX 12.
+- raises `vm.max_map_count` to the 1048576 that Proton asks for, if it is
+  lower. With the kernel's default, 65530, the game closed on the way back to
+  the lobby.
+
+To update an installed adapter, stop it first with `/etc/rc.d/rc.eac stop`,
+then run `install.sh` again and start it.
 
 To record enablement without editing `rc.local`, run the Epic setup command
 that invokes `systemctl enable`; or create the marker explicitly:

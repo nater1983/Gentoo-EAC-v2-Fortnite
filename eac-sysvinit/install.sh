@@ -65,8 +65,6 @@ To start now: $rc start
 To enable at boot on the EAC kernel, add this to /etc/rc.d/rc.local:
   case "\$(uname -r)" in
     *-cachyos-eac)
-      grep -q securityfs /proc/mounts || mount -t securityfs securityfs /sys/kernel/security
-      [ ! -x /usr/bin/nvidia-modprobe ] || /usr/bin/nvidia-modprobe -u -c=0
       [ ! -x $rc ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || $rc start
       ;;
   esac

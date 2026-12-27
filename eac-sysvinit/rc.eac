@@ -45,7 +45,23 @@ is_running() {
     case "$args" in *"$EAC_ACTIVATE"*) ;; *) return 1 ;; esac
     return 0
 }
+# What Fortnite and its anti-cheat need and Slackware does not set up at boot.
+# A problem here is only reported, the service starts anyway.
+prepare_system() {
+    # The state of the kernel lockdown and the TPM boot log are read from here
+    grep -q ' /sys/kernel/security securityfs ' /proc/mounts ||
+        mount -t securityfs securityfs /sys/kernel/security ||
+        echo "Could not mount securityfs." >&2
+    # Without nvidia-uvm DirectX 12 does not start and the game freezes
+    [ ! -x /usr/bin/nvidia-modprobe ] || /usr/bin/nvidia-modprobe -u -c=0 ||
+        echo "Could not load nvidia-uvm." >&2
+    # With the kernel's default, 65530, the game closes when it leaves a match
+    [ "$(cat /proc/sys/vm/max_map_count)" -ge 1048576 ] ||
+        echo 1048576 > /proc/sys/vm/max_map_count ||
+        echo "Could not raise vm.max_map_count." >&2
+}
 start_service() {
+    prepare_system
     if is_running; then
         echo "EAC socket adapter is already running (pid $(cat "$EAC_PIDFILE"))."
         return 0
