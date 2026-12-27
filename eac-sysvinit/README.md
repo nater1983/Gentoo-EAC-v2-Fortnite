@@ -86,11 +86,17 @@ database. Epic's `systemctl enable` compatibility call records an enabled
 marker under `/var/lib/eac-sysvinit/`, but it does not rewrite your startup
 scripts.
 
-After reviewing the change, add this guarded line to
-`/etc/rc.d/rc.local` if you want the adapter to start automatically:
+After reviewing the change, add this to
+`/etc/rc.d/rc.local` if you want the adapter to start automatically. It runs
+only on the EAC kernel, and mounts `securityfs`, which Slackware does not:
 
 ```sh
-[ ! -x /etc/rc.d/rc.eac ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || /etc/rc.d/rc.eac start
+case "$(uname -r)" in
+  *-cachyos-eac)
+    grep -q securityfs /proc/mounts || mount -t securityfs securityfs /sys/kernel/security
+    [ ! -x /etc/rc.d/rc.eac ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || /etc/rc.d/rc.eac start
+    ;;
+esac
 ```
 
 To record enablement without editing `rc.local`, run the Epic setup command

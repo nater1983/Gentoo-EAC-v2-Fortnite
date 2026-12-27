@@ -62,6 +62,11 @@ Installed:
   $conf
 Nothing was started or enabled.
 To start now: $rc start
-To enable at boot, add this guarded line to /etc/rc.d/rc.local:
-  [ ! -x $rc ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || $rc start
+To enable at boot on the EAC kernel, add this to /etc/rc.d/rc.local:
+  case "\$(uname -r)" in
+    *-cachyos-eac)
+      grep -q securityfs /proc/mounts || mount -t securityfs securityfs /sys/kernel/security
+      [ ! -x $rc ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || $rc start
+      ;;
+  esac
 EOF

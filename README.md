@@ -173,18 +173,24 @@ You want `exit code: 0`.
 
 ### Start it at every boot
 
-Add these two lines to `/etc/rc.d/rc.local`, in this order:
+Add this to `/etc/rc.d/rc.local`:
 
 ```sh
-grep -q securityfs /proc/mounts || mount -t securityfs securityfs /sys/kernel/security
-[ ! -x /etc/rc.d/rc.eac ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || /etc/rc.d/rc.eac start
+case "$(uname -r)" in
+  *-cachyos-eac)
+    grep -q securityfs /proc/mounts || mount -t securityfs securityfs /sys/kernel/security
+    [ ! -x /etc/rc.d/rc.eac ] || [ ! -f /var/lib/eac-sysvinit/enabled ] || /etc/rc.d/rc.eac start
+    ;;
+esac
 ```
 
 ```sh
 chmod +x /etc/rc.d/rc.local
 ```
 
-The first line is needed because Slackware does not mount `securityfs`. The state of the kernel lockdown, the security modules and the TPM boot log are read from there. Without it `eac-check` reports two failures that are not real.
+It runs only on the EAC kernel, so nothing changes when you start your normal Slackware. There, start the adapter by hand if you need it: `/etc/rc.d/rc.eac start`.
+
+`securityfs` is needed because Slackware does not mount it. The state of the kernel lockdown, the security modules and the TPM boot log are read from there. Without it `eac-check` reports two failures that are not real.
 
 ## Step 4: download and install the EAC kernel
 
@@ -380,7 +386,7 @@ The log of the anti-cheat service is `/var/log/easyanticheat_eos.log`.
    rm -r /lib/modules/*-cachyos-eac /usr/share/cachyos-eac /var/lib/eac-slackware
    ```
 
-4. Remove the two lines from `/etc/rc.d/rc.local`.
+4. Remove the `case` block of step 3 from `/etc/rc.d/rc.local`.
 
 ## What changed for Slackware
 
