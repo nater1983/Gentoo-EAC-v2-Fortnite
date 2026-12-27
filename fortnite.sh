@@ -1,6 +1,9 @@
 #!/bin/sh
-# Start the Epic Games Launcher for Fortnite. The launcher's AppImage must be
-# on the Desktop. Run this as the user who plays, not as root.
+# Start the Epic Games Launcher for Fortnite. The launcher's AppImage is kept
+# on the Desktop and downloaded if missing. Run this as the user who plays,
+# not as root.
+
+URL=https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.AppImage
 
 fail() {
     echo "$1" >&2
@@ -14,8 +17,15 @@ desktop=$(xdg-user-dir DESKTOP 2>/dev/null)
 [ -n "$desktop" ] || desktop=$HOME/Desktop
 
 # The newest version, if there are several
-launcher=$(ls "$desktop"/EpicGamesLauncher-x86_64-*.AppImage 2>/dev/null | sort -V | tail -n 1)
-[ -n "$launcher" ] || fail "No EpicGamesLauncher-x86_64-*.AppImage in $desktop. Get it from https://launcher.epicgames.com"
+launcher=$(ls "$desktop"/EpicGamesLauncher-x86_64*.AppImage 2>/dev/null | sort -V | tail -n 1)
+if [ -z "$launcher" ]; then
+    launcher=$desktop/EpicGamesLauncher-x86_64.AppImage
+    mkdir -p "$desktop"
+    curl -fL -o "$launcher.part" "$URL" && mv "$launcher.part" "$launcher" || {
+        rm -f "$launcher.part"
+        fail "Could not download the launcher from $URL"
+    }
+fi
 [ -x "$launcher" ] || chmod +x "$launcher"
 
 # With two graphics cards, run the game on the NVIDIA one
@@ -26,5 +36,5 @@ if [ -r /proc/driver/nvidia/version ]; then
     export VKD3D_FILTER_DEVICE_NAME=NVIDIA
 fi
 
-export LD_LIBRARY_PATH=/usr/local/libexec/eac-sysvinit/lib
+export LD_LIBRARY_PATH=/usr/libexec/eac-sysvinit/lib
 exec "$launcher"
