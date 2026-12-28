@@ -19,6 +19,7 @@ AUTO_REMOVE_ORPHANED_MODULES=false
 ```
 
 - The modules of your own old kernels are then not removed either. Delete them yourself.
+- **Do not run `remove-orphaned-modules` by hand or from cron.** It does not read this setting and deletes them anyway. `remove-orphaned-modules --dry-run` only shows what it would remove.
 - If an upgrade leaves a `/etc/default/geninitrd.new` and you use it, set the line again.
 - **Already deleted?** As root, run `./install-eac-boot` in the folder `eac-boot`. It puts the modules back from `eac-boot/staging`. Then restart into Slackware EAC.
 
