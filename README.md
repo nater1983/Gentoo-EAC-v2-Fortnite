@@ -6,6 +6,23 @@ This adds a second boot entry, **Slackware EAC**, to an existing Slackware. It s
 
 In this branch the scripts in `eac-boot/` are the Slackware version. `gui/` and `eac-boot/tests/` still expect the Gentoo names and do not work with these scripts yet.
 
+# WARNING: SLACKWARE CAN DELETE THE MODULES OF THE EAC KERNEL
+
+**You must change one setting yourself. Our scripts do not do it for you.**
+
+Since `mkinitrd-1.4.11` build 82, Slackware64-current removes `/lib/modules/<version>` of every kernel that has no `/boot/vmlinuz-<version>`, except the running one. The EAC kernel is on the EFI partition and not in `/boot`, so its modules are deleted, NVIDIA's too. This happens when `geninitrd` runs, for example when you upgrade your own kernel. Fortnite then no longer works.
+
+**Before you install the EAC kernel, and before you upgrade Slackware**, open `/etc/default/geninitrd` as root and set this. If the line is not there, add it:
+
+```sh
+AUTO_REMOVE_ORPHANED_MODULES=false
+```
+
+- The modules of your own old kernels are then not removed either. Delete them yourself.
+- **Do not run `remove-orphaned-modules` by hand or from cron.** It does not read this setting and deletes them anyway. `remove-orphaned-modules --dry-run` only shows what it would remove.
+- If an upgrade leaves a `/etc/default/geninitrd.new` and you use it, set the line again.
+- **Already deleted?** As root, run `./install-eac-boot` in the folder `eac-boot`. It puts the modules back from `eac-boot/staging`. Then restart into Slackware EAC.
+
 ## What was tested
 
 One machine, 2026-12-26 and 2026-12-27:
@@ -200,7 +217,9 @@ It raises `vm.max_map_count` if it is lower than 1048576. This limits how many m
 
 ## Step 4: download and install the EAC kernel
 
-Install `sbsigntools` from SlackBuilds.org first. As your normal user, in the folder `eac-boot`:
+**First set `AUTO_REMOVE_ORPHANED_MODULES=false` in `/etc/default/geninitrd`**, see the warning at the top of this page.
+
+Install `sbsigntools` from SlackBuilds.org. As your normal user, in the folder `eac-boot`:
 
 ```sh
 ./fetch-cachyos-eac
@@ -348,7 +367,7 @@ Check with `nvidia-smi` while the game runs: Fortnite must be in the list. In th
 
 ## Keeping it working
 
-- **Your own kernel:** update it as usual. It does not affect the EAC kernel.
+- **Your own kernel:** update it as usual, but only with `AUTO_REMOVE_ORPHANED_MODULES=false` set, see the warning at the top. Otherwise the modules of the EAC kernel are deleted.
 - **NVIDIA driver and EAC kernel:** update them together, never one alone. `./fetch-cachyos-eac --list` shows what CachyOS offers and which driver it needs.
 - **New EAC kernel:** install the matching NVIDIA driver, then repeat step 4 without `add-to-order`. The keys stay.
 - **A firmware update** can remove the keys and the boot entry. Run `./install-eac-boot` and `./eac-entry add-to-order` again, then repeat step 6 without `create-keys`.
@@ -368,6 +387,7 @@ Check with `nvidia-smi` while the game runs: Fortnite must be in the list. In th
 | Slackware EAC is not in the firmware's boot menu | `./eac-entry add-to-order` |
 | Fortnite freezes, "Application Hang Detected", `Xid 109` in `dmesg`, or the Rendering Mode always goes back to Performance | Look for `/dev/nvidia-uvm`. If it is missing, run `/etc/rc.d/rc.eac start` as root and start the game again, see step 3 |
 | Fortnite closes without a message when you go from a match back to the lobby | `cat /proc/sys/vm/max_map_count` must show 1048576 or more. If it does not, run `/etc/rc.d/rc.eac start` as root and start the game again, see step 3 |
+| `eac-check`: "The modules of the EAC kernel are missing", or the EAC kernel starts without NVIDIA or network | Slackware removed them, see the warning at the top. Run `./install-eac-boot` again |
 | Nothing starts with Secure Boot on | Switch it off in the firmware |
 
 The log of the anti-cheat service is `/var/log/easyanticheat_eos.log`.
@@ -394,6 +414,7 @@ The log of the anti-cheat service is `/var/log/easyanticheat_eos.log`.
    ```
 
 4. Remove the `case` block of step 3 from `/etc/rc.d/rc.local`.
+5. Set `AUTO_REMOVE_ORPHANED_MODULES=true` in `/etc/default/geninitrd` again, if you want the clean-up back.
 
 ## What changed for Slackware
 
