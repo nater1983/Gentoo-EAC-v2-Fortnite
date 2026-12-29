@@ -8,19 +8,30 @@ In this branch the scripts in `eac-boot/` are the Slackware version. `gui/` and 
 
 # WARNING: SLACKWARE CAN DELETE THE MODULES OF THE EAC KERNEL
 
-**You must change one setting yourself. Our scripts do not do it for you.**
+**Check one setting yourself. Our scripts do not do it for you.**
 
-Since `mkinitrd-1.4.11` build 82, Slackware64-current removes `/lib/modules/<version>` of every kernel that has no `/boot/vmlinuz-<version>`, except the running one. The EAC kernel is on the EFI partition and not in `/boot`, so its modules are deleted, NVIDIA's too. This happens when `geninitrd` runs, for example when you upgrade your own kernel. Fortnite then no longer works.
+The EAC kernel is on the EFI partition and not in `/boot`. Slackware64-current has a clean-up, `remove-orphaned-modules` in the `mkinitrd` package, that deletes `/lib/modules/<version>` of the kernels it does not find. If it deletes the modules of the EAC kernel, NVIDIA's too, Fortnite no longer works. When it is switched on, it runs with `geninitrd`, for example when you upgrade your own kernel.
 
-**Before you install the EAC kernel, and before you upgrade Slackware**, open `/etc/default/geninitrd` as root and set this. If the line is not there, add it:
+| `mkinitrd-1.4.11` | The clean-up |
+|---|---|
+| build 82 | **on** by default, looks only for `/boot/vmlinuz-<version>` |
+| build 83 and newer | **off** by default, looks at every file in `/boot` and in `EXTRA_KERNEL_LOCATIONS` |
+
+**Before you install the EAC kernel, and before you upgrade Slackware**, open `/etc/default/geninitrd` as root and set this. If the line is not there, or has a `#` in front, add it:
 
 ```sh
 AUTO_REMOVE_ORPHANED_MODULES=false
 ```
 
+- **Did you have build 82?** Your file may still say `true` after the upgrade to build 83. The new default is then only in `/etc/default/geninitrd.new`. Look at your own file.
 - The modules of your own old kernels are then not removed either. Delete them yourself.
-- **Do not run `remove-orphaned-modules` by hand or from cron.** It does not read this setting and deletes them anyway. `remove-orphaned-modules --dry-run` only shows what it would remove.
-- If an upgrade leaves a `/etc/default/geninitrd.new` and you use it, set the line again.
+- **Before you run `remove-orphaned-modules` by hand**, run `remove-orphaned-modules --dry-run`. It only shows what it would remove. If the `-cachyos-eac` version is there, do not run it.
+- **Do you want the clean-up on?** Only with build 83 or newer: tell it where the EAC kernel is, keep the EFI partition mounted, and check with `--dry-run` first. *Untested with the EAC kernel.* If your EFI partition is not on `/boot/efi`, change the path:
+
+  ```sh
+  EXTRA_KERNEL_LOCATIONS=/boot/efi/EFI/cachyos-eac
+  ```
+
 - **Already deleted?** As root, run `./install-eac-boot` in the folder `eac-boot`. It puts the modules back from `eac-boot/staging`. Then restart into Slackware EAC.
 
 ## What was tested
@@ -367,7 +378,7 @@ Check with `nvidia-smi` while the game runs: Fortnite must be in the list. In th
 
 ## Keeping it working
 
-- **Your own kernel:** update it as usual, but only with `AUTO_REMOVE_ORPHANED_MODULES=false` set, see the warning at the top. Otherwise the modules of the EAC kernel are deleted.
+- **Your own kernel:** update it as usual, but first check `AUTO_REMOVE_ORPHANED_MODULES`, see the warning at the top. Otherwise the modules of the EAC kernel can be deleted.
 - **NVIDIA driver and EAC kernel:** update them together, never one alone. `./fetch-cachyos-eac --list` shows what CachyOS offers and which driver it needs.
 - **New EAC kernel:** install the matching NVIDIA driver, then repeat step 4 without `add-to-order`. The keys stay.
 - **A firmware update** can remove the keys and the boot entry. Run `./install-eac-boot` and `./eac-entry add-to-order` again, then repeat step 6 without `create-keys`.
@@ -414,7 +425,7 @@ The log of the anti-cheat service is `/var/log/easyanticheat_eos.log`.
    ```
 
 4. Remove the `case` block of step 3 from `/etc/rc.d/rc.local`.
-5. Set `AUTO_REMOVE_ORPHANED_MODULES=true` in `/etc/default/geninitrd` again, if you want the clean-up back.
+5. If you want the clean-up of old modules, set `AUTO_REMOVE_ORPHANED_MODULES=true` in `/etc/default/geninitrd`. Remove the `EXTRA_KERNEL_LOCATIONS` line, if you added it for the EAC kernel.
 
 ## What changed for Slackware
 
