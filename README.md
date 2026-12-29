@@ -454,3 +454,6 @@ The log of the anti-cheat service is `/var/log/easyanticheat_eos.log`.
 - [nater1983](https://github.com/nater1983/Gentoo-EAC-v2-Fortnite), for the SysVinit adapter.
 - [rizitis](https://github.com/rizitis), for the Slackware port of the boot part and the testing.
 - CachyOS, for the signed kernel, modules and boot manager, and [their guide](https://wiki.cachyos.org/configuration/easy_anti_cheat/).
+
+---
+If you prefer a portable version of Fortnite on an immutable Slackware USB stick or an external SSD drive, [slackware-atomic-eac](https://forge.slackware.nl/rizitis/slackware-atomic-eac) is what you need ;)
